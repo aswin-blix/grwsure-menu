@@ -269,7 +269,8 @@ do $$ begin
   begin
     delete from public.plans where code = 'basic';
     perform t.fail('a plan in use by an account was deleted');
-  exception when foreign_key_violation then null; end;
+  -- ON DELETE RESTRICT: some Postgres versions report restrict_violation, others foreign_key_violation.
+  exception when foreign_key_violation or restrict_violation then null; end;
 end $$;
 commit;
 begin;
