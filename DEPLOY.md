@@ -1,6 +1,18 @@
 # Deploying the multi-restaurant website
 
-How the site goes live on Vercel with a production Supabase database. Decided on 5 December 2026: test on a Vercel preview of the `multi-restaurant` branch first, then merge to main. Use the Vercel address (grwsure-menu.vercel.app) until a real domain is chosen, use Supabase's built-in email for now, and include the Kaveri Kitchen demo restaurant.
+How the site goes live on Vercel with a production Supabase database. Decided on 5 December 2026: test on a Vercel preview of the `multi-restaurant` branch first, then merge to main. Use the Vercel address (grwsure-menu.vercel.app) until a real domain is chosen, use Supabase's built-in email for now (the sending domain will be decided later), and include the Kaveri Kitchen demo restaurant.
+
+## Progress (paused 5 December 2026)
+
+| Step | State |
+|---|---|
+| 1. Supabase project | Done. Project `grwsure-menu`, ref `abofqlpmtecahbotqtmd`, Mumbai, Free plan, organization GRWSURE. |
+| 2. Database | Done. 4 migrations and the seed applied, checked with a read-only query: Kaveri Kitchen demo with 4 published menus, QR codes kkmenu/kkxmas/kkindian/kkdiwali, 3 plans, dish-photos bucket, no users. |
+| 3. Sign-in settings | Partly done. Sign-up off and the two Redirect URLs added (to confirm). Site URL still to set. Email templates blocked: Supabase lets you edit them only with custom SMTP (see step 3). |
+| Build settings | Checked: framework Next.js, no overrides, root directory empty. |
+| 4. Vercel environment variables | In progress. The owner was adding them when paused. |
+| 5. Preview | Branch preview address: `https://grwsure-menu-git-multi-r-f993c5-aswinasvin13-gmailcoms-projects.vercel.app`. It builds; needs the variables, then **Redeploy**. Still to add: a protection bypass secret for automated checks. |
+| 6–8 | Not started. |
 
 Keys and passwords never go in chat, commits or screenshots. Keep them in your password manager, the Vercel and Supabase dashboards, and the untracked file `.env.supabase-production`.
 
@@ -28,9 +40,11 @@ npx supabase db push --include-seed                 # creates the tables, rules,
 - **Authentication → URL Configuration**:
   - **Site URL**: the branch preview address from step 5 while testing. After going live, change it to `https://grwsure-menu.vercel.app`. Invitation and password emails link to this address.
   - **Redirect URLs**: add `https://grwsure-menu.vercel.app/**` and `https://grwsure-menu-git-*.vercel.app/**`.
-- **Authentication → Emails → Templates**:
+- **Authentication → Emails → Templates**: Supabase lets you edit these only after custom SMTP is set up ("Set up custom SMTP to edit templates"). Do this after the email provider (see "Before real restaurants"):
   - **Invite user**: subject `You're invited to the GRWSURE menu admin`. Replace the body with the contents of `supabase/templates/invite.html`.
   - **Reset password**: subject `Reset your GRWSURE admin password`. Replace the body with `supabase/templates/recovery.html`.
+
+  Until then, invitations and **Forgot password** don't work. The default templates link to Supabase's own verify address, which uses up the link on first open; email scanners can open it before the person does, and our /auth/confirm/ page expects our template's link. Create logins with passwords (step 6). When adding a customer, leave the owner email empty, and don't send team invites.
 
 ## 4. Keys for Vercel and for this computer
 
@@ -44,7 +58,16 @@ From **Project Settings → API Keys** (and **Data API** for the URL), copy:
 | `FEEDBACK_HASH_SECRET` | A new value from `openssl rand -hex 32`. Don't reuse the local one. |
 | `SITE_URL` | Preview: the branch preview address. Production: `https://grwsure-menu.vercel.app`. No trailing slash. |
 
-In Vercel, open the project, then **Settings → Environment Variables**. Add all five for **Preview** and **Production**. Use the different `SITE_URL` value for each, and mark `SUPABASE_SECRET_KEY` and `FEEDBACK_HASH_SECRET` as **Sensitive**.
+Where to find them in Supabase: **Project Settings** (gear icon) → **API Keys**. The publishable key is under **Publishable key**; the secret key is under **Secret keys** (click the eye icon to reveal it). If only the older "anon" and "service_role" keys show, choose **Create new API keys**; the app uses the new `sb_publishable_` and `sb_secret_` keys.
+
+In Vercel, open **Settings → Environment Variables** (lower in the settings sidebar). One dialog applies one Type and one set of Environments to every variable in it, so add them in four rounds:
+
+1. **Config**, Production + Preview: `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.
+2. **Secret**, Production + Preview: `SUPABASE_SECRET_KEY` and `FEEDBACK_HASH_SECRET`.
+3. **Config**, Preview only: `SITE_URL` = the branch preview address.
+4. **Config**, Production only: `SITE_URL` = `https://grwsure-menu.vercel.app`.
+
+Leave Development unticked. The list should then show 6 rows.
 
 In **Settings → Build and Deployment**, the framework must be **Next.js**, with no override for the output directory or build command. The old static site may have set one.
 
@@ -57,17 +80,19 @@ SUPABASE_SECRET_KEY=sb_secret_...
 
 ## 5. Preview deployment
 
-Pushing the `multi-restaurant` branch makes Vercel build a preview. The address appears under **Deployments**, and the branch address looks like `grwsure-menu-git-multi-restaurant-<team>.vercel.app`. Put that address in the Preview `SITE_URL` and in the Supabase Site URL, then choose **Redeploy** on the preview.
+Pushing the `multi-restaurant` branch makes Vercel build a preview. Open the deployment from **Deployments**; the branch address containing `git-` is under **Domains**. Vercel shortens long names, so here it is `grwsure-menu-git-multi-r-f993c5-aswinasvin13-gmailcoms-projects.vercel.app`. Put that address in the Preview `SITE_URL` and in the Supabase Site URL, then choose **Redeploy** on the preview.
 
-Previews are protected by Vercel sign-in. To test on a phone, sign in to Vercel there too.
+Previews are protected by Vercel sign-in. To test on a phone, sign in to Vercel there too. For automated checks, create a secret under **Settings → Deployment Protection → Protection Bypass for Automation**. Add it to `.env.supabase-production` as `VERCEL_AUTOMATION_BYPASS_SECRET=...`, and delete it in Vercel when testing is finished.
 
 ## 6. First staff login
 
+Until custom SMTP is set up (step 3), create the login with a password:
+
 ```sh
-node --env-file=.env.supabase-production scripts/create-staff.mjs --email <your email> --invite
+node --env-file=.env.supabase-production scripts/create-staff.mjs --email <your email> --password '<a strong password>'
 ```
 
-The invitation email opens the preview. Press **Continue**, choose a password, and you're in `/admin/`. The built-in email sender allows 2 emails an hour.
+Then sign in at `/admin/login/` on the preview. Once SMTP and the templates are in place, `--invite` sends an invitation instead: press **Continue** in the email, choose a password, and you're in `/admin/`.
 
 ## 7. Check the preview
 
@@ -78,7 +103,7 @@ Check each of these on a phone:
 - In the admin: add a test customer, add dishes and a photo, publish.
 - Scan the downloaded QR code.
 - Send feedback from the menu, then see it under Feedback.
-- Use **Forgot password**.
+- Use **Forgot password** (only after SMTP and the templates are set up).
 
 Delete the test customer afterwards.
 
@@ -93,5 +118,5 @@ The github.io and aswinblix.dev addresses in the existing presentation QR images
 ## Before real restaurants
 
 - Choose the final domain. Add it in Vercel, then update `SITE_URL`, the Supabase Site URL and Redirect URLs. Print QR codes only after this.
-- Set up an email provider (for example Resend or Brevo) under **Authentication → Emails → SMTP Settings**.
+- Set up an email provider (for example Resend or Brevo) under **Authentication → Emails → SMTP Settings**, with a sending domain whose DNS you can edit (for SPF/DKIM). Then paste the two templates (step 3). Invitations and password resets need this.
 - Move to Vercel Pro, because Hobby is for non-commercial use, and to Supabase Pro for daily backups and no pausing.
