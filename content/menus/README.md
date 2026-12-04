@@ -49,6 +49,8 @@ In standard.json each dish additionally has a unique id, category, rating and de
 
 Do not include public or /grwsure-menu in the image path. The website adds its hosting prefix automatically. Leave image empty to show the themed placeholder. A photo that fails to load also shows the placeholder. Photos are optional; this is not a browser upload form.
 
+On the multi-restaurant branch, real restaurants add photos in the admin (/admin/, the dish's "Edit" section) instead; those are stored in Supabase, not in public/images/menu. This JSON workflow is for the presentation demo.
+
 ## Event headings and new occasions
 
 Each event file also contains its title, subtitle, intro, occasion, pricing and highlighted special. Edit these in the same file. If a dish price is also written in pricing or highlight text, update that text too so the displayed offer stays consistent.

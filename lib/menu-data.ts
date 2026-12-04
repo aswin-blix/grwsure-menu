@@ -1,7 +1,7 @@
 import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
 import { snapshotToGuestMenu, type GuestMenu } from "./guest-menu.mjs";
-import { publicClient } from "./supabase/server";
+import { photoBase, publicClient } from "./supabase/server";
 
 /** Cache tags. The admin invalidates these when it changes the matching data. */
 export const tags = {
@@ -97,5 +97,5 @@ export async function loadGuestMenu(outletSlug: string, menuSlug: string): Promi
     getSoldOut(outlet.account_id),
     outlet.features.feedback ? getRatings(outlet.slug, published.menuId) : Promise.resolve([]),
   ]);
-  return snapshotToGuestMenu({ outlet, snapshot: published.snapshot, soldOutIds, ratings, features: outlet.features });
+  return snapshotToGuestMenu({ outlet, snapshot: published.snapshot, soldOutIds, ratings, features: outlet.features, photoBase: photoBase() });
 }

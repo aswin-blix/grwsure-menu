@@ -8,3 +8,4 @@ export function csvCell(value: unknown): string;
 export function toCsv(rows: unknown[][]): string;
 export function moveId(ids: string[], id: string, direction: -1 | 1): string[];
 export function monthStart(value: unknown): string | null;
+export function fitWithin(width: number, height: number, max: number): { width: number; height: number };

@@ -24,7 +24,17 @@ const OWNER = { email: "admin-test-owner@example.test", password: "OwnerTest2026
 const INVITEE = "admin-test-invitee@example.test";
 const SLUG = "admin-test-bistro";
 
+async function removePhotos(accountId) {
+  // Photos sit in <account>/<dish>/<file>; storage files go through the API, not SQL.
+  const bucket = admin.storage.from("dish-photos");
+  const { data: dishes } = await bucket.list(accountId);
+  for (const dish of dishes ?? []) {
+    const { data: files } = await bucket.list(`${accountId}/${dish.name}`);
+    if (files?.length) await bucket.remove(files.map(file => `${accountId}/${dish.name}/${file.name}`));
+  }
+}
 async function cleanup() {
+  for (const id of sql(`select id from public.accounts where name like 'Admin Test%'`).split("\n").filter(Boolean)) await removePhotos(id);
   sql(`delete from public.accounts where name like 'Admin Test%'`);
   sql(`delete from auth.users where email like 'admin-test-%@example.test'`);
   await fetch(`${mailpit}/api/v1/messages`, { method: "DELETE" }).catch(() => {});
@@ -145,6 +155,37 @@ try {
   await expect(addForm.getByRole("alert")).toContainText("as a number");
   await expect(addForm.getByLabel("Dish name")).toHaveValue("Fish Fry");
 
+  // ---- A dish photo: a large phone-sized picture is shrunk before upload ------------
+  const big = new PNG({ width: 2400, height: 1800 });
+  for (let i = 0; i < big.data.length; i += 4) { big.data[i] = (i / 4) % 251; big.data[i + 1] = 120; big.data[i + 2] = (i / 9600) % 255; big.data[i + 3] = 255; }
+  const bigPng = PNG.sync.write(big);
+  await open("Edit Gobi 65");
+  const photoForm = page.locator(".admin-photo").first();
+  await photoForm.locator("input[type=file]").setInputFiles({ name: "gobi.png", mimeType: "image/png", buffer: bigPng });
+  await photoForm.getByLabel(/Photo description/).fill("Gobi 65 with curry leaves");
+  await photoForm.getByRole("button", { name: "Save photo" }).click();
+  await expect(page.locator(".admin-photo").first().getByRole("status")).toContainText("Photo saved");
+  const stored = sql(`select image_path from public.dishes where account_id = '${accountId}' and name = 'Gobi 65'`);
+  assert.match(stored, new RegExp(`^${accountId}/[0-9a-f-]{36}/[0-9a-f]{12}\\.webp$`), "stored as WebP in the account folder");
+  const photoAddress = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/dish-photos/${stored}`;
+  const photoFile = await fetch(photoAddress);
+  assert.equal(photoFile.status, 200);
+  const photoBytes = Buffer.from(await photoFile.arrayBuffer());
+  assert.ok(photoBytes.length < bigPng.length / 4 && photoBytes.length < 2 * 1024 * 1024, `resized before upload (${photoBytes.length} of ${bigPng.length} bytes)`);
+  assert.equal(photoBytes.subarray(0, 4).toString("latin1") + photoBytes.subarray(8, 12).toString("latin1"), "RIFFWEBP", "a real WebP file");
+  await expect(page.locator(".admin-dish").filter({ hasText: "Gobi 65" }).locator(".admin-thumb")).toHaveAttribute("src", photoAddress);
+  // Description alone can be changed without a new file.
+  await open("Edit Gobi 65");
+  await page.locator(".admin-photo").first().getByLabel(/Photo description/).fill("Crisp gobi 65");
+  await page.locator(".admin-photo").first().getByRole("button", { name: "Save" }).click();
+  await expect(page.locator(".admin-photo").first().getByRole("status")).toContainText("Description saved");
+  // A file that is not a picture is refused in the browser with a clear message.
+  await open("Edit Chicken 65");
+  const chickenPhoto = page.locator(".admin-photo").nth(1);
+  await chickenPhoto.locator("input[type=file]").setInputFiles({ name: "notes.png", mimeType: "image/png", buffer: Buffer.from("not an image") });
+  await chickenPhoto.getByRole("button", { name: "Save photo" }).click();
+  await expect(chickenPhoto.getByRole("alert")).toContainText("couldn't be read");
+
   // Not published yet: guests get "not found".
   // Streamed pages send "not found" in the body after the 200 shell, like the guest pages.
   assert.match(await (await fetch(`${base}/${SLUG}/menu/`)).text(), /could not be found/i, "a draft menu is not public");
@@ -153,6 +194,7 @@ try {
   await page.getByRole("link", { name: "Preview" }).click();
   await expect(page.getByRole("note")).toContainText("Preview");
   await expect(page.locator(".restaurant-dish")).toHaveCount(2);
+  await expect(page.locator(".restaurant-dish").filter({ hasText: "Gobi 65" }).locator("img")).toHaveAttribute("alt", "Crisp gobi 65");
   await page.getByRole("link", { name: "Back to editing" }).click();
 
   await page.getByRole("button", { name: "Publish" }).click();
@@ -161,7 +203,20 @@ try {
   let guestPage = await guest(`/${SLUG}/menu/`);
   await expect(guestPage.locator(".restaurant-dish")).toHaveCount(2);
   await expect(guestPage.locator(".restaurant-dish").filter({ hasText: "Chicken 65" })).toContainText("₹1,190.5");
+  const guestPhoto = guestPage.locator(".restaurant-dish").filter({ hasText: "Gobi 65" }).locator("img");
+  await expect(guestPhoto).toHaveAttribute("src", photoAddress);
+  await guestPhoto.scrollIntoViewIfNeeded();
+  await expect.poll(() => guestPhoto.evaluate(img => img.complete ? img.naturalWidth : 0)).toBe(1200);
+  await expect(guestPage.locator(".restaurant-dish").filter({ hasText: "Chicken 65" }).locator(".dish-image[data-placeholder=true]")).toHaveCount(1);
   await guestPage.close();
+
+  // Removing a photo clears the dish but keeps the file: the live version still shows it.
+  await open("Edit Gobi 65");
+  page.once("dialog", d => d.accept());
+  await page.locator(".admin-dish").filter({ hasText: "Gobi 65" }).getByRole("button", { name: "Remove photo" }).click();
+  await expect(page.locator(".admin-dish").filter({ hasText: "Gobi 65" }).locator(".admin-thumb")).toHaveCount(0);
+  assert.equal(sql(`select coalesce(image_path, 'none') from public.dishes where account_id = '${accountId}' and name = 'Gobi 65'`), "none");
+  assert.equal((await fetch(photoAddress)).status, 200, "the published version's photo still loads");
 
   // ---- Sold out shows at once; other edits wait for publishing ----------------------
   await page.getByRole("button", { name: "Gobi 65 sold out" }).click();

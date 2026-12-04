@@ -142,6 +142,31 @@ select t.refused($$select count(*) from public.qr_links$$, '42501', 'guests cann
 select t.eq((select count(*) from public.record_scan('atable01')), 1, 'scanning still resolves the code');
 commit;
 
+-- ---- Dish photos ---------------------------------------------------------------
+select t.ok((select public and file_size_limit = 2097152 from storage.buckets where id = 'dish-photos'), 'public photo bucket with a 2 MB limit');
+begin;
+set local role authenticated;
+select set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000001', true);
+insert into storage.objects (bucket_id, name) values
+  ('dish-photos', 'a0000000-0000-0000-0000-00000000000a/a0000000-0000-0000-0000-0000000000e1/gobi.webp');
+update public.dishes set image_path = 'a0000000-0000-0000-0000-00000000000a/a0000000-0000-0000-0000-0000000000e1/gobi.webp', image_alt = 'Gobi 65 on a banana leaf'
+  where id = 'a0000000-0000-0000-0000-0000000000e1';
+select t.eq((select count(*) from public.dishes where image_path like 'a0000000-%/gobi.webp'), 1, 'owner can attach their own photo');
+select t.refused($$insert into storage.objects (bucket_id, name) values ('dish-photos', 'b0000000-0000-0000-0000-00000000000b/a0000000-0000-0000-0000-0000000000e1/x.webp')$$, '42501', 'owner cannot upload into another account folder');
+select t.refused($$insert into storage.objects (bucket_id, name) values ('dish-photos', 'loose-file.webp')$$, '42501', 'files must sit in an account folder');
+select t.refused($$update public.dishes set image_path = 'b0000000-0000-0000-0000-00000000000b/b0000000-0000-0000-0000-0000000000e9/x.webp' where id = 'a0000000-0000-0000-0000-0000000000e1'$$, '23514', 'a dish cannot show another account photo');
+select t.refused($$update public.dishes set image_path = 'https://evil.example/x.png' where id = 'a0000000-0000-0000-0000-0000000000e1'$$, '23514', 'a dish cannot point at another website');
+update public.dishes set image_path = '/images/menu/paneer-tikka.webp' where id = 'a0000000-0000-0000-0000-0000000000e2';
+select t.eq((select count(*) from public.dishes where image_path = '/images/menu/paneer-tikka.webp'), 1, 'demo site images are still allowed');
+commit;
+begin;
+set local role authenticated;
+select set_config('request.jwt.claim.sub', 'b0000000-0000-0000-0000-000000000001', true);
+select t.eq((select count(*) from storage.objects), 0, 'B cannot list A photo files');
+delete from storage.objects;
+commit;
+select t.eq((select count(*) from storage.objects), 1, 'B could not delete A photo files');
+
 -- Email lookup is for the website server only.
 select t.ok(public.user_id_by_email(' Owner-A@Example.test ') = 'a0000000-0000-0000-0000-000000000001', 'email lookup ignores case and spaces');
 begin;

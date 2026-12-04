@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
-import {computeOffer, consentText, formatPrice, normalisePhone, snapshotToGuestMenu} from "../lib/guest-menu.mjs";
+import {computeOffer, consentText, formatPrice, normalisePhone, photoUrl, snapshotToGuestMenu} from "../lib/guest-menu.mjs";
 import {legacyEventMenu, legacyStandardMenu} from "../lib/legacy-menus.mjs";
 import {demoDishes, specials, todayOffer} from "../lib/demo-menu.mjs";
 import {eventMenus} from "../lib/event-menus.mjs";
@@ -97,4 +97,16 @@ test("the original JSON demo pages keep their dishes, specials, offer and sample
 
 test("the database seed matches the JSON demo menus",()=>{
  execFileSync("node",["scripts/build-demo-seed.mjs","--check"],{stdio:"pipe"});
+});
+
+test("dish photo paths become addresses only for storage paths and demo site images",()=>{
+ const base="https://project.supabase.co/storage/v1/object/public/dish-photos/";
+ const stored="a0000000-0000-0000-0000-00000000000a/a0000000-0000-0000-0000-0000000000e1/k3j9x2.webp";
+ assert.equal(photoUrl(stored,base),base+stored);
+ assert.equal(photoUrl("/images/menu/paneer-tikka.webp",base),"/images/menu/paneer-tikka.webp");
+ for(const bad of ["","https://evil.example/x.png","../secret.webp","a/b/c.webp",null])assert.equal(photoUrl(bad,base),"",String(bad));
+ assert.equal(photoUrl(stored,undefined),"","no bucket address, no photo");
+ const menu=snapshotToGuestMenu({outlet:{slug:"x",name:"X"},photoBase:base,snapshot:{menu:{slug:"m",title:"M"},categories:[{id:"c",name:"C",dishes:[{id:"d",name:"Dosa",image_path:stored,image_alt:"Crisp dosa"}]}]}});
+ assert.equal(menu.categories[0].dishes[0].image,base+stored);
+ assert.equal(menu.categories[0].dishes[0].imageAlt,"Crisp dosa");
 });

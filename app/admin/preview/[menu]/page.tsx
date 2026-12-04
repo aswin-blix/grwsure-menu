@@ -6,6 +6,7 @@ import EventMenu from "../../../../components/guest/event-menu";
 import StandardMenu from "../../../../components/guest/standard-menu";
 import { isUuid, requireAccount, requireUser } from "../../../../lib/admin/auth";
 import { snapshotToGuestMenu } from "../../../../lib/guest-menu.mjs";
+import { photoBase } from "../../../../lib/supabase/server";
 import "../../../demo/menu.css";
 import "../../../menus/events.css";
 import "../../../../components/guest/guest.css";
@@ -44,7 +45,7 @@ async function Preview({ params }: { params: Params }) {
   };
   const guestMenu = snapshotToGuestMenu({
     outlet: menu.outlets, snapshot, soldOutIds: soldOut.data!.map(r => r.dish_id),
-    features: { feedback: false, guest_list: false },
+    features: { feedback: false, guest_list: false }, photoBase: photoBase(),
   });
   // Links on a preview would lead to the live pages; keep the visitor in the preview.
   guestMenu.links = { home: null, menus: null, presentation: null };

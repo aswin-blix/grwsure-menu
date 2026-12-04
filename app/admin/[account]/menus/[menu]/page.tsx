@@ -9,12 +9,15 @@ import {
   addCategory, addDish, archiveCategory, deleteDish, deleteMenu, makeVersionLive, moveCategory, moveDish,
   publishMenu, renameCategory, setSoldOut, unpublishMenu, updateDish, updateMenu,
 } from "../../../../../lib/admin/menu-actions";
-import { formatPrice } from "../../../../../lib/guest-menu.mjs";
+import { removeDishPhoto, uploadDishPhoto } from "../../../../../lib/admin/photo-actions";
+import { PhotoField } from "../../../../../components/admin/photo-field";
+import { formatPrice, photoUrl } from "../../../../../lib/guest-menu.mjs";
+import { photoBase } from "../../../../../lib/supabase/server";
 
 export const metadata: Metadata = { title: "Edit menu" };
 
 type Params = Promise<{ account: string; menu: string }>;
-type Dish = { id: string; category_id: string; name: string; detail: string; price: number | null; veg: boolean | null; is_special: boolean; updated_at: string };
+type Dish = { id: string; category_id: string; name: string; detail: string; price: number | null; veg: boolean | null; is_special: boolean; image_path: string | null; image_alt: string; updated_at: string };
 
 const THEME_NAMES = { classic: "Classic", christmas: "Christmas", indian: "Indian special", diwali: "Diwali" } as const;
 const stamp = (value: string) => new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(value));
@@ -36,7 +39,7 @@ export default async function MenuEditorPage({ params }: { params: Params }) {
 
   const [categoriesResult, dishesResult, soldOutResult, versionsResult] = await Promise.all([
     db.from("categories").select("id, name, sort_order, updated_at").eq("menu_id", menu.id).is("deleted_at", null).order("sort_order").order("name"),
-    db.from("dishes").select("id, category_id, name, detail, price, veg, is_special, updated_at, categories!inner(menu_id)")
+    db.from("dishes").select("id, category_id, name, detail, price, veg, is_special, image_path, image_alt, updated_at, categories!inner(menu_id)")
       .eq("categories.menu_id", menu.id).is("deleted_at", null).order("sort_order").order("name"),
     db.from("sold_out").select("dish_id").eq("account_id", account.id),
     db.from("menu_versions").select("id, version, published_at").eq("menu_id", menu.id).order("version", { ascending: false }).limit(10),
@@ -56,6 +59,7 @@ export default async function MenuEditorPage({ params }: { params: Params }) {
   const highlight = obj(settings.highlight);
   const offerDishes = new Set(Array.isArray(offer.dish_ids) ? offer.dish_ids.map(String) : []);
   const price = (value: number | null) => value === null ? "" : formatPrice(value, outlet.currency);
+  const photos = photoBase();
 
   return <>
     <p className="admin-crumb"><Link href={`/admin/${account.id}/`}>← All menus</Link></p>
@@ -80,6 +84,7 @@ export default async function MenuEditorPage({ params }: { params: Params }) {
             const isSoldOut = soldOut.has(dish.id);
             return <div key={dish.id} className={"admin-dish" + (isSoldOut ? " is-sold-out" : "")}>
               <div className="admin-dish-head">
+                {dish.image_path && photoUrl(dish.image_path, photos) && <img className="admin-thumb" src={photoUrl(dish.image_path, photos)} alt="" />}
                 <div className="admin-dish-name">
                   <strong>{dish.veg !== null && <span className={"admin-diet" + (dish.veg ? "" : " nonveg")} aria-label={dish.veg ? "Vegetarian" : "Non-vegetarian"} role="img" />}{dish.name}{dish.is_special && " ★"}</strong>
                   <span>{price(dish.price) || "No price"}{isSoldOut && " · sold out"}</span>
@@ -97,6 +102,12 @@ export default async function MenuEditorPage({ params }: { params: Params }) {
                   <DishFields dish={dish} />
                   <Submit>Save dish</Submit>
                 </ActionForm>
+                <h4 style={{ margin: "16px 0 6px", fontSize: 15 }}>Photo</h4>
+                <PhotoField action={uploadDishPhoto.bind(null, account.id, menu.id, dish.id)} dishName={dish.name}
+                  currentUrl={photoUrl(dish.image_path, photos)} currentAlt={dish.image_alt} />
+                {dish.image_path && <ActionForm action={removeDishPhoto.bind(null, account.id, menu.id, dish.id)} className="admin-inline" confirm={`Remove the photo of ${dish.name}?`}>
+                  <Submit className="admin-button secondary small" pendingText="Removing…">Remove photo</Submit>
+                </ActionForm>}
                 <div className="admin-actions" style={{ marginTop: 10 }}>
                   <ActionForm action={moveDish.bind(null, account.id, menu.id, dish.id)} className="admin-inline" quiet>
                     <button className="admin-icon-button" name="direction" value="up" disabled={dishIndex === 0} aria-label={`Move ${dish.name} up`}>↑</button>

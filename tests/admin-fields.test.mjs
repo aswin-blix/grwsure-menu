@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {csvCell, formatPricing, isValidSlug, monthStart, moveId, parseMoney, parsePricing, randomCode, slugify, toCsv} from "../lib/admin-fields.mjs";
+import {csvCell, fitWithin, formatPricing, isValidSlug, monthStart, moveId, parseMoney, parsePricing, randomCode, slugify, toCsv} from "../lib/admin-fields.mjs";
 
 test("slugify makes a safe web address from a name", () => {
   assert.equal(slugify("Kaveri Kitchen, Adyar"), "kaveri-kitchen-adyar");
@@ -65,4 +65,12 @@ test("monthStart reads the month picker value", () => {
   assert.equal(monthStart("2026-12"), "2026-12-01");
   assert.equal(monthStart("2026-02-14"), "2026-02-01");
   for (const bad of ["2026-13", "2026-00", "December", "", undefined]) assert.equal(monthStart(bad), null, String(bad));
+});
+
+test("fitWithin shrinks photos to the longest side and never enlarges", () => {
+  assert.deepEqual(fitWithin(4032, 3024, 1200), {width: 1200, height: 900});
+  assert.deepEqual(fitWithin(3024, 4032, 1200), {width: 900, height: 1200});
+  assert.deepEqual(fitWithin(800, 600, 1200), {width: 800, height: 600});
+  assert.deepEqual(fitWithin(10000, 10, 1200), {width: 1200, height: 1});
+  assert.deepEqual(fitWithin(0, 600, 1200), {width: 0, height: 0});
 });

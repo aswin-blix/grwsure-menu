@@ -25,6 +25,8 @@ export function snapshotToGuestMenu(input:{
   soldOutIds?:string[];
   ratings?:{dish_id:string;average:number|string;ratings:number|string}[];
   features?:{feedback:boolean;guest_list:boolean};
+  photoBase?:string;
 }):GuestMenu;
+export function photoUrl(path:unknown,photoBase?:string):string;
 export function consentText(restaurantName:string):string;
 export function normalisePhone(input:string|null|undefined):string|null;
