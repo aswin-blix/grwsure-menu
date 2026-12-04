@@ -1,0 +1,10 @@
+export function slugify(name: string): string;
+export function isValidSlug(value: unknown): value is string;
+export function parseMoney(raw: unknown): number | null;
+export function parsePricing(text: unknown): { label: string; value: string }[];
+export function formatPricing(entries: unknown): string;
+export function randomCode(random?: () => number): string;
+export function csvCell(value: unknown): string;
+export function toCsv(rows: unknown[][]): string;
+export function moveId(ids: string[], id: string, direction: -1 | 1): string[];
+export function monthStart(value: unknown): string | null;

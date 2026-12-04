@@ -30,6 +30,8 @@ Branch `multi-restaurant` turns the demo into one deployment serving many restau
 - Release 2, only when a paying restaurant asks: automated WhatsApp thank-you and festival broadcasts through Meta's WhatsApp Business Platform. message_log and per-plan WhatsApp allowances exist for it; nothing sends yet.
 - Three placeholder plans are seeded and editable by staff. Owners editing their own menus is unlimited; "10 changes a month" counts only changes GRWSURE staff make for them.
 - The demo restaurant (kaveri-kitchen) shows the whole guest journey, including the feedback form, but never stores what visitors type.
+- The three-dishes-per-category rule (decision 3 below) applies to the JSON presentation demo only. Real restaurants edit any number of dishes in the admin; the database never limited it. Confirm with the owner if this should change.
+- Dish photo upload is not built yet; every dish shows the themed placeholder, as on main.
 - Still open: final domain (needed before real QR codes are printed), real pricing, the production Supabase project (Mumbai region suggested), an email provider for invitations (Supabase's built-in sender allows 2 emails an hour).
 
 ### What exists on the branch
@@ -40,7 +42,17 @@ Branch `multi-restaurant` turns the demo into one deployment serving many restau
 - next.config.ts: static export removed; cacheComponents and partialPrefetching on. Guest data is cached with `use cache` + cacheTag (tags in lib/menu-data.ts: outlet, menu, soldout, ratings) and cacheLife hours (sold-out: minutes). The admin must invalidate those tags when it changes data. On serverless hosts runtime cache entries may not persist between requests (see node_modules/next/dist/docs/app/api-reference/directives/use-cache.md); each uncached view costs two to four small queries.
 - Routes: /<outlet>/ (menus currently in date), /<outlet>/<menu>/ (menu page with feedback when the plan allows), /q/<code>/ (counts the scan, 302 to the menu with ?t=<code> as the table), /optout/<token>/. /demo/ and /menus/<slug>/ still render the JSON demo for the presentation and its existing QR codes.
 - Shared guest UI: components/guest/standard-menu.tsx, event-menu.tsx, feedback-form.tsx, guest.css. lib/guest-menu.mjs (snapshot to page model, prices, phone normalising, consent wording), lib/legacy-menus.mjs (JSON to the same model), lib/feedback-action.ts (server action), lib/supabase/ (clients, generated types: `npm run db:types`).
-- Not built yet: the admin (next step), homepage plans read from the database, image upload, scheduled event menus in the admin, invitation emails, CI for the branch, hosting.
+- supabase/migrations/20261205000000_admin.sql: owners cannot change a venue's web address, currency, time zone, demo flag or removal, move venues or menus between accounts, or rename a published menu's address (staff can, except moving accounts); categories are archived (deleted_at) so rating history stays; qr_scan_totals(); user_id_by_email() for invites (server only); QR codes are readable only by the account's team and staff (guests scan through record_scan()).
+- The admin, /admin/ (4 December 2026, local only). Phone-first website, invitation only:
+  - Sign-in: Supabase Auth with SSR cookies (@supabase/ssr). proxy.ts refreshes the session for /admin and /auth and redirects signed-out visitors; it is not the security check. lib/admin/auth.ts (requireUser/requireAccount/requireStaff for pages, authoriseAccount/authoriseStaff for actions) verifies the user on every request, and the database applies row-level security as that user (lib/supabase/session.ts). The service key is used only for invites, team emails and the staff script.
+  - Emails: supabase/templates/invite.html and recovery.html link to /auth/confirm/. Opening the link shows a Continue button; only that same-site POST uses the token and sets the cookie (email scanners cannot use it up, other sites cannot sign people in), then /admin/password/. Copy both templates into the production project's email settings. Locally, mail lands in Mailpit (http://127.0.0.1:54324).
+  - Staff: customers list, add a customer (account, first venue, an empty "Menu" draft and its QR code, optional owner invite), account plan/status, extra venues, team invites and password links, plans editor (/admin/plans/). Staff logins are added only with `npm run admin:staff -- --email <address> --invite` (or `--password` locally).
+  - Owners and staff: menus per venue, menu editor (categories, dishes, order, Today's special, offer or event details, theme, dates), live sold-out toggle, draft preview (/admin/preview/<menu>/), publish, version history with "make live", hide, delete; QR codes with scan counts, destination changes and PNG/SVG downloads; feedback with hide-from-ratings; guest list with "do not contact", delete and CSV export; Premium monthly report; venue name, tagline and Google review link.
+  - Guest caches are expired with updateTag from the actions (lib/admin/invalidate.ts). Sold-out shows at once; other edits show after Publish.
+  - Server actions live in lib/admin/*-actions.ts and return messages for components/admin/action-form.tsx, which keeps typed values when something is refused. Pure helpers with unit tests: lib/admin-fields.mjs.
+  - Every printed QR code encodes SITE_URL + /q/<code>/. Set SITE_URL in production.
+- Security review (4 December 2026, independent read of the code): no high or medium issues. Known low items left by design or for later: the menus row of a published menu (title, intro, settings, dates) is public, so unpublished edits to those fields are readable through the API before publishing (fix: guest pages read only snapshots, and narrow menus_public_read); sold_out is publicly listable (ids only); feedback and guest-list rows stay readable to owners after a plan downgrade through the API (the admin hides them); owners and managers have the same powers.
+- Not built yet: dish photo upload, homepage plans read from the database, counting the "10 team changes a month", WhatsApp (release 2), CI for the branch, hosting.
 
 ### Before merging
 
@@ -58,7 +70,13 @@ cp .env.example .env.local  # fill from `npx supabase status`; FEEDBACK_HASH_SEC
 npm run dev
 ```
 
-`npx supabase db reset` reapplies migrations and the seed. `npx supabase stop` shuts the stack down (data is kept). Open http://localhost:3000/kaveri-kitchen/ or http://localhost:3000/q/kkmenu/.
+`npx supabase db reset` reapplies migrations and the seed. `npx supabase stop` shuts the stack down (data is kept); restart it after changing supabase/config.jsonc or the email templates. Open http://localhost:3000/kaveri-kitchen/ or http://localhost:3000/q/kkmenu/.
+
+For the admin, create a local staff login, then sign in at http://localhost:3000/admin/:
+
+```sh
+npm run admin:staff -- --email you@example.test --password 'ChooseOne2026'
+```
 
 ## Decisions to preserve
 
@@ -146,13 +164,14 @@ Stop and fix a failing step before proceeding. The shell does not automatically 
 
 For POSIX shells, use NEXT_PUBLIC_BASE_PATH=/grwsure-menu npm run build, then node tests/pages-export.mjs. The export test defaults to that prefix.
 
-- npm test: content/pricing/filtering contracts, exact category counts, photo fields/paths, dish references, offer arithmetic and independent QR PNG decoding; on the multi-restaurant branch also the guest-menu model, phone and price formatting, and that supabase/seed.sql matches the JSON. Baseline: 16 passing on main, 25 on the multi-restaurant branch (4 December 2026).
+- npm test: content/pricing/filtering contracts, exact category counts, photo fields/paths, dish references, offer arithmetic and independent QR PNG decoding; on the multi-restaurant branch also the guest-menu model, phone and price formatting, and that supabase/seed.sql matches the JSON. Baseline: 16 passing on main, 33 on the multi-restaurant branch (4 December 2026; includes tests/admin-fields.test.mjs).
 - npm run typecheck: strict TypeScript.
 - npm run build: produces out/. A build alone does not prove browser functionality or live deployment.
 - node tests/pages-export.mjs (main only; replaced by tests/server-pages.mjs on the multi-restaurant branch): starts and stops its own static server, verifies repository-prefixed resources, QR screenshot decoding, all four menu pages, filters, absence of search/review forms, placeholders and mobile overflow; writes desktop/mobile screenshots to test-results/.
 - npm run test:e2e: separate original presentation suite in tests/browser/site.spec.ts. playwright.config.ts starts/reuses a development server on port 3100. Run when presentation interactions change; unset NEXT_PUBLIC_BASE_PATH first.
-- npm run test:db: applies supabase/migrations to a throwaway local Postgres (initdb, pg_ctl, psql on PATH; no Docker needed), giving each tests/db/*.test.sql file its own fresh database with tests/db/supabase-stub.sql standing in for Supabase roles and auth.uid(). Run when anything in supabase/ changes. On 4 December 2026 both files also passed against the local Supabase stack (run each after `npx supabase db reset --no-seed`).
+- npm run test:db: applies supabase/migrations to a throwaway local Postgres (initdb, pg_ctl, psql on PATH; no Docker needed), giving each tests/db/*.test.sql file its own fresh database with tests/db/supabase-stub.sql standing in for Supabase roles and auth.uid(). Run when anything in supabase/ changes. Three files on 4 December 2026 (isolation, feedback, admin), all passing; isolation and feedback also passed against the local Supabase stack (run each after `npx supabase db reset --no-seed`).
 - node tests/server-pages.mjs (multi-restaurant branch, replaces tests/pages-export.mjs): after `npm run build`, starts `next start` on port 3310 (or uses BASE_URL), loads tests/fixtures/guest-test-data.sql into local Supabase (SUPABASE_DB_URL or `supabase status`) and removes it afterwards. Covers the presentation, JSON demo menus and their QR images, the database demo restaurant, a Standard and a Basic restaurant, QR redirects, scan counts, sold-out, ratings, feedback, consent, opt-out, not-found pages and 320px layout. Passed locally on 4 December 2026.
+- npm run test:admin (tests/admin-flow.mjs, multi-restaurant branch): after `npm run build`, with local Supabase running, starts `next start` on port 3311, creates throwaway logins and an "Admin Test" customer, and drives the admin on a phone-sized screen: sign-in errors, adding a customer, taken addresses, categories, dishes, price validation, preview, publish, sold-out, edit-then-publish, rollback, QR redirect, scan count and PNG decoding, guest feedback, staff invite email to password, owner isolation (another account, its guest list, QR files and draft preview, plans, team), feedback hiding, guest CSV, venue settings, password reset. Removes what it created. Passed locally on 4 December 2026.
 - node --test tests/dev-origin.test.mjs: optional HMR-specific checks; requires a separately running dev server on port 3000. Use for LAN/HMR configuration changes.
 
 Browser tests default to installed Microsoft Edge. On another machine, install a Playwright-supported browser and set PLAYWRIGHT_CHANNEL, e.g. chromium. Do not claim browser QA passed when the browser is unavailable.

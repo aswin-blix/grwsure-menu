@@ -41,14 +41,14 @@ isOneToOne: false
                   ]
                 },"categories": {
                   Row: {
-                    "account_id": string,"created_at": string,"id": string,"menu_id": string,"name": string,"sort_order": number,"updated_at": string
+                    "account_id": string,"created_at": string,"deleted_at": string | null,"id": string,"menu_id": string,"name": string,"sort_order": number,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "account_id": string,"created_at"?: string,"id"?: string,"menu_id": string,"name": string,"sort_order"?: number,"updated_at"?: string
+                    "account_id": string,"created_at"?: string,"deleted_at"?: string | null,"id"?: string,"menu_id": string,"name": string,"sort_order"?: number,"updated_at"?: string
                   }
                   Update: {
-                    "account_id"?: string,"created_at"?: string,"id"?: string,"menu_id"?: string,"name"?: string,"sort_order"?: number,"updated_at"?: string
+                    "account_id"?: string,"created_at"?: string,"deleted_at"?: string | null,"id"?: string,"menu_id"?: string,"name"?: string,"sort_order"?: number,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -396,6 +396,11 @@ isOneToOne: false
 "publish_menu":
 { Args: { "p_menu": string }; Returns: string
                            },
+"qr_scan_totals":
+{ Args: { "p_account": string }; Returns: {
+              "last_30_days": number,"qr_link_id": string,"total": number
+            }[]
+                           },
 "record_scan":
 { Args: { "p_code": string }; Returns: {
               "menu_slug": string,"outlet_slug": string
@@ -403,6 +408,9 @@ isOneToOne: false
                            },
 "submit_feedback":
 { Args: { "p_client_hash": string,"p_comment": string,"p_consent_text": string,"p_contact_name": string,"p_contact_phone": string,"p_dish_ratings": Json,"p_menu_slug": string,"p_outlet_slug": string,"p_qr_code": string,"p_rating": number }; Returns: Json
+                           },
+"user_id_by_email":
+{ Args: { "p_email": string }; Returns: string
                            }
           }
           Enums: {

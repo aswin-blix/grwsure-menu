@@ -283,13 +283,19 @@
       //   "sender_name": "Admin"
       // },
 
-      // Uncomment to customize email template
-      // "template": {
-      //   "invite": {
-      //     "subject": "You have been invited",
-      //     "content_path": "./supabase/templates/invite.html"
-      //   }
-      // },
+      // Invitation and password-reset links go to the website's /auth/confirm/ route, which
+      // verifies the token on the server and sets the session cookie. Copy these two templates
+      // into the production project's Auth > Email Templates as well.
+      "template": {
+        "invite": {
+          "subject": "You're invited to the GRWSURE menu admin",
+          "content_path": "./supabase/templates/invite.html"
+        },
+        "recovery": {
+          "subject": "Reset your GRWSURE admin password",
+          "content_path": "./supabase/templates/recovery.html"
+        }
+      },
 
       // Uncomment to customize notification email template
       // "notification": {

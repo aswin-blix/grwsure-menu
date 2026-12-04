@@ -1,0 +1,333 @@
+// End-to-end admin checks against the built app and local Supabase.
+//   npm run build && node tests/admin-flow.mjs
+// Starts `next start` itself (or uses BASE_URL). Creates throwaway logins and an
+// "Admin Test" customer, drives the admin in a phone-sized browser, checks what guests
+// see, and removes everything it created. Reads invitation and reset emails from the
+// local Mailpit inbox. Writes screenshots to test-results/.
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdirSync } from "node:fs";
+import assert from "node:assert/strict";
+import { PNG } from "pngjs";
+import jsQR from "jsqr";
+import { chromium, expect } from "@playwright/test";
+import { createClient } from "@supabase/supabase-js";
+
+if (existsSync(".env.local")) process.loadEnvFile(".env.local");
+const status = JSON.parse(execFileSync("npx", ["supabase", "status", "-o", "json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
+const dbUrl = process.env.SUPABASE_DB_URL || status.DB_URL;
+const mailpit = status.MAILPIT_URL || "http://127.0.0.1:54324";
+const sql = query => execFileSync("psql", [dbUrl, "-X", "-At", "-v", "ON_ERROR_STOP=1", "-c", query], { encoding: "utf8" }).trim();
+const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SECRET_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+
+const STAFF = { email: "admin-test-staff@example.test", password: "StaffTest2026" };
+const OWNER = { email: "admin-test-owner@example.test", password: "OwnerTest2026" };
+const INVITEE = "admin-test-invitee@example.test";
+const SLUG = "admin-test-bistro";
+
+async function cleanup() {
+  sql(`delete from public.accounts where name like 'Admin Test%'`);
+  sql(`delete from auth.users where email like 'admin-test-%@example.test'`);
+  await fetch(`${mailpit}/api/v1/messages`, { method: "DELETE" }).catch(() => {});
+}
+async function createLogin({ email, password }, staff = false) {
+  const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
+  if (error) throw error;
+  if (staff) sql(`insert into public.staff (user_id) values ('${data.user.id}')`);
+  return data.user.id;
+}
+async function latestLink(to) {
+  for (let i = 0; i < 40; i++) {
+    const list = await (await fetch(`${mailpit}/api/v1/search?query=${encodeURIComponent("to:" + to)}`)).json();
+    if (list.messages?.length) {
+      const message = await (await fetch(`${mailpit}/api/v1/message/${list.messages[0].ID}`)).json();
+      const link = /href="([^"]*\/auth\/confirm\/[^"]*)"/.exec(message.HTML)?.[1];
+      // The email uses the configured site address; send it to the server under test.
+      if (link) return link.replace(/&amp;/g, "&").replace(/^https?:\/\/[^/]+/, base);
+    }
+    await new Promise(r => setTimeout(r, 250));
+  }
+  throw new Error(`no email with a confirm link reached ${to}`);
+}
+
+const port = 3311;
+const base = process.env.BASE_URL || `http://127.0.0.1:${port}`;
+let server;
+if (!process.env.BASE_URL) {
+  server = spawn("npx", ["next", "start", "-p", String(port), "-H", "127.0.0.1"], { stdio: ["ignore", "ignore", "inherit"] });
+  for (let i = 0; ; i++) {
+    try { if ((await fetch(base + "/admin/login/")).ok) break; } catch {}
+    if (i > 60) throw new Error("next start did not come up");
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+}
+
+await cleanup();
+await createLogin(STAFF, true);
+await createLogin(OWNER);
+mkdirSync("test-results", { recursive: true });
+
+const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || "msedge" });
+try {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, baseURL: base, acceptDownloads: true });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  const fits = async label => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `${label} must fit a phone screen`);
+  const guest = async path => { const p = await context.newPage(); await p.goto(path); return p; };
+
+  // ---- Signed out: everything leads to sign-in --------------------------------------
+  await page.goto("/admin/");
+  await expect(page).toHaveURL(/\/admin\/login\/$/);
+  const qrFile = await fetch(`${base}/admin/00000000-0000-4000-8000-000000000000/qr/00000000-0000-4000-8000-000000000000/png/`, { redirect: "manual" });
+  assert.equal(qrFile.status, 307, "signed-out file downloads redirect to sign-in");
+  await page.getByLabel("Email").fill(STAFF.email);
+  await page.getByLabel("Password").fill("wrong-password-1");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.locator(".admin-message.is-error")).toContainText("don't match");
+  await expect(page.getByLabel("Email")).toHaveValue(STAFF.email); // fields survive a failed attempt
+  await page.getByLabel("Password").fill(STAFF.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Customers" })).toBeVisible();
+  await fits("Staff dashboard");
+
+  // ---- Staff adds a customer and links an existing owner login ----------------------
+  await page.getByRole("link", { name: "Add a customer" }).click();
+  await page.getByLabel("Restaurant or hotel name").fill("Admin Test Bistro");
+  await page.getByLabel("Plan").selectOption(await page.locator("select[name=plan] option", { hasText: "Standard" }).getAttribute("value"));
+  await page.getByLabel("Web address").fill(SLUG);
+  await page.getByLabel("Owner's email").fill(OWNER.email);
+  await page.getByRole("button", { name: "Create customer" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Admin Test Bistro" })).toBeVisible();
+  const accountId = /\/admin\/([0-9a-f-]{36})\//.exec(page.url())[1];
+  assert.equal(sql(`select count(*) from public.memberships m join auth.users u on u.id = m.user_id where m.account_id = '${accountId}' and u.email = '${OWNER.email}'`), "1");
+
+  // A reserved or taken address is refused with a clear message.
+  await page.goto("/admin/accounts/new/");
+  await page.getByLabel("Restaurant or hotel name").fill("Admin Test Duplicate");
+  await page.getByLabel("Web address").fill(SLUG);
+  await page.getByRole("button", { name: "Create customer" }).click();
+  await expect(page.locator(".admin-message.is-error")).toContainText("is taken");
+  await expect(page.getByLabel("Restaurant or hotel name")).toHaveValue("Admin Test Duplicate");
+
+  // ---- Build and publish the first menu ---------------------------------------------
+  await page.goto(`/admin/${accountId}/`);
+  await page.getByRole("link", { name: /^Menu\b/ }).click();
+  await expect(page.getByText("Start by adding a category")).toBeVisible();
+  await page.getByLabel("New category").fill("Starters");
+  await page.getByRole("button", { name: "Add category" }).click();
+  await expect(page.getByRole("heading", { name: "Starters" })).toBeVisible();
+  await expect(page.getByLabel("New category")).toHaveValue("");
+
+  // Opens a collapsible section without toggling it shut when it is already open.
+  const open = async summary => page.locator(`details:has(> summary:has-text("${summary}"))`).first().evaluate(d => { d.open = true; });
+  const addDish = async (name, price, veg) => {
+    await open("Add a dish to Starters");
+    const form = page.locator("details:has(> summary:text('Add a dish to Starters')) form");
+    await form.getByLabel("Dish name").fill(name);
+    await form.getByLabel("Price (₹)").fill(price);
+    await form.getByLabel("Food type").selectOption(veg);
+    await form.getByRole("button", { name: "Add dish" }).click();
+    await expect(form.getByRole("status")).toContainText(`Added "${name}"`);
+  };
+  await addDish("Gobi 65", "150", "veg");
+  await addDish("Chicken 65", "₹1,190.50", "nonveg");
+  await expect(page.locator(".admin-dish")).toHaveCount(2);
+  await expect(page.getByText("Guests don't see your latest changes yet")).toBeVisible();
+  await fits("Menu editor");
+  await page.screenshot({ path: "test-results/admin-editor-phone.png", fullPage: true });
+
+  // A bad price keeps what was typed and explains.
+  await open("Add a dish to Starters");
+  const addForm = page.locator("details:has(> summary:text('Add a dish to Starters')) form");
+  await addForm.getByLabel("Dish name").fill("Fish Fry");
+  await addForm.getByLabel("Price (₹)").fill("twelve");
+  await addForm.getByRole("button", { name: "Add dish" }).click();
+  await expect(addForm.getByRole("alert")).toContainText("as a number");
+  await expect(addForm.getByLabel("Dish name")).toHaveValue("Fish Fry");
+
+  // Not published yet: guests get "not found".
+  // Streamed pages send "not found" in the body after the 200 shell, like the guest pages.
+  assert.match(await (await fetch(`${base}/${SLUG}/menu/`)).text(), /could not be found/i, "a draft menu is not public");
+
+  // Preview shows the draft with the guest design.
+  await page.getByRole("link", { name: "Preview" }).click();
+  await expect(page.getByRole("note")).toContainText("Preview");
+  await expect(page.locator(".restaurant-dish")).toHaveCount(2);
+  await page.getByRole("link", { name: "Back to editing" }).click();
+
+  await page.getByRole("button", { name: "Publish" }).click();
+  await expect(page.locator(".admin-sticky-publish").getByRole("status")).toContainText("Published");
+  await expect(page.getByText("Guests see this menu as it is now.")).toBeVisible();
+  let guestPage = await guest(`/${SLUG}/menu/`);
+  await expect(guestPage.locator(".restaurant-dish")).toHaveCount(2);
+  await expect(guestPage.locator(".restaurant-dish").filter({ hasText: "Chicken 65" })).toContainText("₹1,190.5");
+  await guestPage.close();
+
+  // ---- Sold out shows at once; other edits wait for publishing ----------------------
+  await page.getByRole("button", { name: "Gobi 65 sold out" }).click();
+  await expect(page.getByRole("button", { name: "Gobi 65 sold out" })).toHaveAttribute("aria-pressed", "true");
+  guestPage = await guest(`/${SLUG}/menu/`);
+  await expect(guestPage.locator(".restaurant-dish.sold-out")).toContainText("Gobi 65");
+  await guestPage.close();
+
+  await open("Edit Chicken 65");
+  const editForm = page.locator("details:has(> summary:text('Edit Chicken 65')) form").first();
+  await editForm.getByLabel("Price (₹)").fill("210");
+  await editForm.getByRole("button", { name: "Save dish" }).click();
+  await expect(editForm.getByRole("status")).toContainText("Saved");
+  guestPage = await guest(`/${SLUG}/menu/`);
+  await expect(guestPage.locator(".restaurant-dish").filter({ hasText: "Chicken 65" })).toContainText("₹1,190.5");
+  await guestPage.close();
+  await expect(page.getByText("Guests don't see your latest changes yet")).toBeVisible();
+  await page.getByRole("button", { name: "Publish" }).click();
+  await expect(page.getByText("Guests see this menu as it is now.")).toBeVisible();
+  guestPage = await guest(`/${SLUG}/menu/`);
+  await expect(guestPage.locator(".restaurant-dish").filter({ hasText: "Chicken 65" })).toContainText("₹210");
+  await guestPage.close();
+
+  // Roll back to version 1.
+  await open("Published versions");
+  page.once("dialog", d => d.accept());
+  await page.getByRole("button", { name: "Make live" }).click();
+  // The row itself turns into the "Live" label.
+  await expect(page.getByRole("listitem").filter({ hasText: "Version 1" }).getByText("Live", { exact: true })).toBeVisible();
+  guestPage = await guest(`/${SLUG}/menu/`);
+  await expect(guestPage.locator(".restaurant-dish").filter({ hasText: "Chicken 65" })).toContainText("₹1,190.5");
+  await guestPage.close();
+
+  // ---- QR codes: scan target, counted scans, print file -----------------------------
+  await page.goto(`/admin/${accountId}/qr/`);
+  const code = sql(`select code from public.qr_links where account_id = '${accountId}'`);
+  const scan = await fetch(`${base}/q/${code}/`, { redirect: "manual" });
+  assert.equal(scan.headers.get("location"), `/${SLUG}/menu/?t=${code}`);
+  const download = page.waitForEvent("download");
+  await page.getByRole("link", { name: "Download PNG" }).click();
+  const png = PNG.sync.read(Buffer.from(await (await download).createReadStream().then(s => s.toArray()).then(chunks => Buffer.concat(chunks))));
+  assert.equal(jsQR(new Uint8ClampedArray(png.data), png.width, png.height)?.data, `${base}/q/${code}/`, "the printed QR opens the short link");
+  await page.reload();
+  await expect(page.getByText(/1 scans, 1 in the last 30 days/)).toBeVisible();
+  await fits("QR codes");
+
+  // ---- Guest feedback reaches the owner's lists ---------------------------------------
+  guestPage = await guest(`/${SLUG}/menu/?t=${code}`);
+  await guestPage.getByRole("radiogroup", { name: "Overall rating" }).getByRole("radio", { name: "4 stars" }).click();
+  await guestPage.getByLabel(/What did you love/).fill("Crispy gobi, lovely service");
+  await guestPage.getByLabel("Mobile number").fill("98765 43210");
+  await guestPage.getByLabel(/I agree/).check();
+  await guestPage.getByRole("button", { name: "Send feedback" }).click();
+  await expect(guestPage.getByRole("heading", { name: /Thank you for visiting/ })).toBeVisible();
+  await guestPage.close();
+
+  // ---- Staff invites a new person; the email link sets a password -----------------------
+  await page.goto(`/admin/${accountId}/team/`);
+  await expect(page.getByText(OWNER.email)).toBeVisible();
+  await page.getByLabel("Email").fill(INVITEE);
+  await page.getByRole("button", { name: "Send invitation" }).click();
+  await expect(page.locator(".admin-message").filter({ hasText: "Invitation sent" })).toBeVisible();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/admin\/login\/$/);
+
+  // Opening the link alone uses nothing: a scanner fetching it leaves the token valid.
+  const inviteLink = await latestLink(INVITEE);
+  assert.equal((await fetch(inviteLink, { redirect: "manual" })).status, 200);
+  // A form on another website cannot use the token.
+  const forged = await fetch(`${base}/auth/confirm/`, { method: "POST", redirect: "manual", headers: { origin: "https://evil.example", "content-type": "application/x-www-form-urlencoded" }, body: new URL(inviteLink).searchParams.toString() });
+  assert.equal(forged.headers.get("location"), "/admin/login/?error=link");
+  await page.goto(inviteLink);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("heading", { name: "Choose your password" })).toBeVisible();
+  await page.getByLabel("New password").fill("Invited2026pass");
+  await page.getByLabel("Type it again").fill("Invited2026pass");
+  await page.getByRole("button", { name: "Save password" }).click();
+  await expect(page.getByText("Your password is saved.")).toBeVisible();
+  await page.getByRole("link", { name: "Admin Test Bistro" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Admin Test Bistro" })).toBeVisible();
+  await page.goto(inviteLink);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page).toHaveURL(/error=link/); // a used link is refused
+  await page.context().clearCookies();
+
+  // ---- The owner sees only their own restaurant ----------------------------------------
+  await page.goto("/admin/login/");
+  await page.getByLabel("Email").fill(OWNER.email);
+  await page.getByLabel("Password").fill(OWNER.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Admin Test Bistro" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Team" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Report" })).toHaveCount(0); // Standard plan
+  const demoAccount = sql("select account_id from public.outlets where slug = 'kaveri-kitchen'");
+  const notFound = async (path, message) => {
+    await page.goto(path);
+    await expect(page.getByText(/could not be found/i), message).toBeVisible();
+    await expect(page.locator(".admin-card, .admin-tabs")).toHaveCount(0);
+  };
+  await notFound(`/admin/${demoAccount}/`, "another customer's account is not found");
+  await notFound(`/admin/${demoAccount}/guests/`, "another customer's guest list is not found");
+  await notFound("/admin/plans/", "owners cannot open the plan editor");
+  const demoMenu = sql(`select id from public.menus where account_id = '${demoAccount}' and slug = 'menu'`);
+  await page.goto(`/admin/preview/${demoMenu}/`);
+  await expect(page.getByText(/could not be found/i), "another customer's draft preview is not found").toBeVisible();
+  await expect(page.locator(".restaurant-dish")).toHaveCount(0);
+  // Their own account's tabs stay; the team page itself is not found.
+  await page.goto(`/admin/${accountId}/team/`);
+  await expect(page.getByText(/could not be found/i)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Invite someone" })).toHaveCount(0);
+  const otherQr = sql(`select id from public.qr_links where account_id = '${demoAccount}' limit 1`);
+  assert.equal((await page.request.get(`/admin/${demoAccount}/qr/${otherQr}/png/`)).status(), 404, "another customer's QR file is not found");
+
+  await page.goto(`/admin/${accountId}/feedback/`);
+  await expect(page.locator(".admin-feedback")).toContainText("Crispy gobi");
+  await expect(page.locator(".admin-feedback")).toContainText("Menu · Menu"); // menu title · table label
+  await page.getByRole("button", { name: "Hide from ratings" }).click();
+  await expect(page.locator(".admin-feedback")).toHaveClass(/is-hidden/);
+  assert.equal(sql(`select is_hidden from public.feedback where account_id = '${accountId}'`), "t");
+
+  await page.goto(`/admin/${accountId}/guests/`);
+  await expect(page.getByText("+919876543210")).toBeVisible();
+  const csvResponse = await page.request.get(`/admin/${accountId}/guests/export/`);
+  const csv = await csvResponse.text();
+  assert.match(csv, /'\+919876543210/, "phone numbers are exported as text, not formulas");
+  assert.match(csvResponse.headers()["content-disposition"], /attachment; filename="guest-list-/);
+  await fits("Guest list");
+
+  // Owners can edit venue details but not the web address.
+  await page.goto(`/admin/${accountId}/settings/`);
+  await expect(page.getByLabel("Web address")).toHaveAttribute("readonly", "");
+  await page.getByLabel("Google review link").fill("http://not-secure.example");
+  await page.getByRole("button", { name: "Save venue" }).click();
+  await expect(page.locator(".admin-message.is-error")).toContainText("https://");
+  await page.getByLabel("Google review link").fill("https://g.page/r/admin-test");
+  await page.getByRole("button", { name: "Save venue" }).click();
+  await expect(page.locator(".admin-message").filter({ hasText: "Saved" })).toBeVisible();
+
+  // ---- Forgotten password: email link, new password ------------------------------------
+  await page.context().clearCookies();
+  await page.goto("/admin/forgot/");
+  await page.getByLabel("Email").fill(OWNER.email);
+  await page.getByRole("button", { name: "Send the link" }).click();
+  await expect(page.locator(".admin-message")).toContainText("If that email has an admin login");
+  await page.goto(await latestLink(OWNER.email));
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByLabel("New password").fill("onlyletters");
+  await page.getByLabel("Type it again").fill("onlyletters");
+  await page.getByRole("button", { name: "Save password" }).click();
+  await expect(page.locator(".admin-message.is-error")).toContainText("at least 10 characters");
+  await page.getByLabel("New password").fill("OwnerReset2026");
+  await page.getByLabel("Type it again").fill("OwnerReset2026");
+  await page.getByRole("button", { name: "Save password" }).click();
+  await expect(page.getByText("Your password is saved.")).toBeVisible();
+  // The new password works for the next sign-in.
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/admin\/login\/$/);
+  await page.getByLabel("Email").fill(OWNER.email);
+  await page.getByLabel("Password", { exact: true }).fill("OwnerReset2026");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Admin Test Bistro" })).toBeVisible();
+
+  assert.deepEqual(errors, [], "no browser errors");
+  console.log("Admin flow checks passed. Screenshot: test-results/admin-editor-phone.png");
+} finally {
+  await browser.close();
+  await cleanup();
+  server?.kill();
+}

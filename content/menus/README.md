@@ -1,6 +1,6 @@
 # Update your menus in GitHub
 
-> On branch `multi-restaurant`, restaurant menus live in the database and will be edited in the admin. These JSON files then only feed the presentation demo pages and the demo seed (`npm run db:seed:build`).
+> On branch `multi-restaurant`, restaurant menus live in the database and are edited in the admin at /admin/. These JSON files then only feed the presentation demo pages and the demo seed (`npm run db:seed:build`).
 
 All dish content lives in this folder. You do not need to edit page components.
 

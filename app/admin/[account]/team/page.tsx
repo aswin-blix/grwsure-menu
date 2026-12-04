@@ -1,0 +1,54 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { ActionForm, Submit } from "../../../../components/admin/action-form";
+import { Field, Pill } from "../../../../components/admin/shell";
+import { inviteMember, removeMember, sendReset } from "../../../../lib/admin/account-actions";
+import { requireAccount } from "../../../../lib/admin/auth";
+import { serviceClient } from "../../../../lib/supabase/server";
+
+export const metadata: Metadata = { title: "Team" };
+
+type Params = Promise<{ account: string }>;
+
+export default async function TeamPage({ params }: { params: Params }) {
+  const { account: accountId } = await params;
+  const { db, user, account } = await requireAccount(accountId);
+  if (!user.isStaff) notFound();
+  const { data: members, error } = await db.from("memberships").select("user_id, role, created_at").eq("account_id", account.id).order("created_at");
+  if (error) throw new Error(`Could not load the team: ${error.message}`);
+  // Email addresses live in Supabase Auth; only the server (secret key) can read them.
+  const admin = serviceClient();
+  const people = await Promise.all(members.map(async m => {
+    const { data } = await admin.auth.admin.getUserById(m.user_id);
+    return { ...m, email: data.user?.email ?? "(unknown)", joined: Boolean(data.user?.last_sign_in_at) };
+  }));
+
+  return <>
+    <section className="admin-card" aria-labelledby="team-heading">
+      <h2 id="team-heading">Who can manage {account.name}</h2>
+      {people.length === 0 ? <p className="admin-muted">Nobody yet. Invite the owner below.</p> : <ul className="admin-list">
+        {people.map(p => <li key={p.user_id} className="admin-row" style={{ borderTop: "1px solid #eee8da", paddingTop: 10 }}>
+          <span className="grow"><strong>{p.email}</strong><br /><span className="admin-muted">{p.role === "owner" ? "Owner" : "Manager"}</span></span>
+          {p.joined ? <Pill tone="live">Signed in before</Pill> : <Pill tone="warn">Invited</Pill>}
+          <ActionForm action={sendReset.bind(null, account.id, p.email)} className="admin-inline" quiet={false}>
+            <Submit className="admin-button secondary small" pendingText="Sending…">Send password link</Submit>
+          </ActionForm>
+          <ActionForm action={removeMember.bind(null, account.id, p.user_id)} className="admin-inline" confirm={`Remove ${p.email}'s access to ${account.name}?`}>
+            <Submit className="admin-button danger small" pendingText="Removing…">Remove</Submit>
+          </ActionForm>
+        </li>)}
+      </ul>}
+    </section>
+    <section className="admin-card" aria-labelledby="invite-heading">
+      <h2 id="invite-heading">Invite someone</h2>
+      <p className="admin-muted">They get an email with a link to choose a password. Owners and managers can do the same things today; the role is for your records.</p>
+      <ActionForm action={inviteMember.bind(null, account.id)} resetOnSuccess>
+        <div className="admin-grid two">
+          <Field label="Email"><input name="email" type="email" required autoComplete="off" /></Field>
+          <Field label="Role"><select name="role" defaultValue="owner"><option value="owner">Owner</option><option value="manager">Manager</option></select></Field>
+        </div>
+        <Submit pendingText="Sending…">Send invitation</Submit>
+      </ActionForm>
+    </section>
+  </>;
+}

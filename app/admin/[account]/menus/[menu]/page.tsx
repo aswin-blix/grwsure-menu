@@ -1,0 +1,244 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ActionForm, Submit } from "../../../../../components/admin/action-form";
+import { Field, Notice, Pill } from "../../../../../components/admin/shell";
+import { formatPricing } from "../../../../../lib/admin-fields.mjs";
+import { isUuid, requireAccount } from "../../../../../lib/admin/auth";
+import {
+  addCategory, addDish, archiveCategory, deleteDish, deleteMenu, makeVersionLive, moveCategory, moveDish,
+  publishMenu, renameCategory, setSoldOut, unpublishMenu, updateDish, updateMenu,
+} from "../../../../../lib/admin/menu-actions";
+import { formatPrice } from "../../../../../lib/guest-menu.mjs";
+
+export const metadata: Metadata = { title: "Edit menu" };
+
+type Params = Promise<{ account: string; menu: string }>;
+type Dish = { id: string; category_id: string; name: string; detail: string; price: number | null; veg: boolean | null; is_special: boolean; updated_at: string };
+
+const THEME_NAMES = { classic: "Classic", christmas: "Christmas", indian: "Indian special", diwali: "Diwali" } as const;
+const stamp = (value: string) => new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(value));
+const obj = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+const str = (value: unknown) => typeof value === "string" ? value : value === null || value === undefined ? "" : String(value);
+
+export default async function MenuEditorPage({ params }: { params: Params }) {
+  const { account: accountId, menu: menuId } = await params;
+  const { db, user, account } = await requireAccount(accountId);
+  if (!isUuid(menuId)) notFound();
+  const menuResult = await db.from("menus")
+    .select("id, outlet_id, slug, kind, theme, title, subtitle, intro, settings, starts_on, ends_on, published_version_id, updated_at")
+    .eq("id", menuId).eq("account_id", account.id).is("deleted_at", null).maybeSingle();
+  if (menuResult.error) throw new Error(`Could not load the menu: ${menuResult.error.message}`);
+  const menu = menuResult.data;
+  if (!menu) notFound();
+  const outlet = account.outlets.find(o => o.id === menu.outlet_id);
+  if (!outlet) notFound();
+
+  const [categoriesResult, dishesResult, soldOutResult, versionsResult] = await Promise.all([
+    db.from("categories").select("id, name, sort_order, updated_at").eq("menu_id", menu.id).is("deleted_at", null).order("sort_order").order("name"),
+    db.from("dishes").select("id, category_id, name, detail, price, veg, is_special, updated_at, categories!inner(menu_id)")
+      .eq("categories.menu_id", menu.id).is("deleted_at", null).order("sort_order").order("name"),
+    db.from("sold_out").select("dish_id").eq("account_id", account.id),
+    db.from("menu_versions").select("id, version, published_at").eq("menu_id", menu.id).order("version", { ascending: false }).limit(10),
+  ]);
+  for (const r of [categoriesResult, dishesResult, soldOutResult, versionsResult]) if (r.error) throw new Error(`Could not load the menu: ${r.error.message}`);
+  const categories = categoriesResult.data!;
+  const dishes = dishesResult.data! as Dish[];
+  const soldOut = new Set(soldOutResult.data!.map(r => r.dish_id));
+  const versions = versionsResult.data!;
+  const live = versions.find(v => v.id === menu.published_version_id) ?? null;
+  // Archiving a category or removing a dish also counts as a change, but those rows are
+  // filtered out above; the updated_at of the remaining rows covers edits and additions.
+  const lastChange = [menu.updated_at, ...categories.map(c => c.updated_at), ...dishes.map(d => d.updated_at)].sort().at(-1)!;
+  const unpublished = !live || lastChange > live.published_at;
+  const settings = obj(menu.settings);
+  const offer = obj(settings.offer);
+  const highlight = obj(settings.highlight);
+  const offerDishes = new Set(Array.isArray(offer.dish_ids) ? offer.dish_ids.map(String) : []);
+  const price = (value: number | null) => value === null ? "" : formatPrice(value, outlet.currency);
+
+  return <>
+    <p className="admin-crumb"><Link href={`/admin/${account.id}/`}>← All menus</Link></p>
+    <div className="admin-row" style={{ marginBottom: 6 }}>
+      <h2 className="grow" style={{ fontSize: 30, margin: 0 }}>{menu.title}</h2>
+      {live ? <Pill tone="live">Live · v{live.version}</Pill> : <Pill>Draft</Pill>}
+    </div>
+    <p className="admin-muted">
+      {outlet.name} · {menu.kind === "event" ? "Event menu" : "Everyday menu"} ·{" "}
+      {live ? <a href={`/${outlet.slug}/${menu.slug}/`} target="_blank" rel="noreferrer">/{outlet.slug}/{menu.slug}/ ↗</a> : `/${outlet.slug}/${menu.slug}/ (not published yet)`}
+    </p>
+
+    {/* ---- Dishes ---- */}
+    {categories.length === 0 && <Notice><p>Start by adding a category, such as Starters or Biryani, then add its dishes.</p></Notice>}
+    {categories.map((category, index) => {
+      const own = dishes.filter(d => d.category_id === category.id);
+      return <details key={category.id} className="admin-category" open>
+        <summary><h3>{category.name}</h3><span className="admin-muted">{own.length} {own.length === 1 ? "dish" : "dishes"}</span></summary>
+        <div className="admin-category-body">
+          {own.length === 0 && <p className="admin-muted">No dishes yet.</p>}
+          {own.map((dish, dishIndex) => {
+            const isSoldOut = soldOut.has(dish.id);
+            return <div key={dish.id} className={"admin-dish" + (isSoldOut ? " is-sold-out" : "")}>
+              <div className="admin-dish-head">
+                <div className="admin-dish-name">
+                  <strong>{dish.veg !== null && <span className={"admin-diet" + (dish.veg ? "" : " nonveg")} aria-label={dish.veg ? "Vegetarian" : "Non-vegetarian"} role="img" />}{dish.name}{dish.is_special && " ★"}</strong>
+                  <span>{price(dish.price) || "No price"}{isSoldOut && " · sold out"}</span>
+                </div>
+                <ActionForm action={setSoldOut.bind(null, account.id, dish.id)} className="admin-inline">
+                  <input type="hidden" name="sold_out" value={isSoldOut ? "no" : "yes"} />
+                  <Submit className="admin-sold" pendingText="…" pressed={isSoldOut} label={`${dish.name} sold out`}>
+                    {isSoldOut ? "Sold out" : "Available"}
+                  </Submit>
+                </ActionForm>
+              </div>
+              <details className="admin-dish-edit">
+                <summary>Edit {dish.name}</summary>
+                <ActionForm action={updateDish.bind(null, account.id, menu.id, dish.id)}>
+                  <DishFields dish={dish} />
+                  <Submit>Save dish</Submit>
+                </ActionForm>
+                <div className="admin-actions" style={{ marginTop: 10 }}>
+                  <ActionForm action={moveDish.bind(null, account.id, menu.id, dish.id)} className="admin-inline" quiet>
+                    <button className="admin-icon-button" name="direction" value="up" disabled={dishIndex === 0} aria-label={`Move ${dish.name} up`}>↑</button>
+                    <button className="admin-icon-button" name="direction" value="down" disabled={dishIndex === own.length - 1} aria-label={`Move ${dish.name} down`}>↓</button>
+                  </ActionForm>
+                  <ActionForm action={deleteDish.bind(null, account.id, menu.id, dish.id)} className="admin-inline" confirm={`Remove ${dish.name} from this menu?`}>
+                    <Submit className="admin-button danger small" pendingText="Removing…">Remove dish</Submit>
+                  </ActionForm>
+                </div>
+              </details>
+            </div>;
+          })}
+          <details className="admin-dish-edit" style={{ borderTop: "1px solid #eee8da", paddingTop: 8 }}>
+            <summary>Add a dish to {category.name}</summary>
+            <ActionForm action={addDish.bind(null, account.id, menu.id, category.id)} resetOnSuccess>
+              <DishFields />
+              <Submit pendingText="Adding…">Add dish</Submit>
+            </ActionForm>
+          </details>
+          <details className="admin-dish-edit">
+            <summary>Category options</summary>
+            <ActionForm action={renameCategory.bind(null, account.id, menu.id, category.id)}>
+              <Field label="Category name"><input name="name" defaultValue={category.name} required maxLength={60} /></Field>
+              <Submit>Rename</Submit>
+            </ActionForm>
+            <div className="admin-actions" style={{ marginTop: 10 }}>
+              <ActionForm action={moveCategory.bind(null, account.id, menu.id, category.id)} className="admin-inline" quiet>
+                <button className="admin-icon-button" name="direction" value="up" disabled={index === 0} aria-label={`Move ${category.name} up`}>↑</button>
+                <button className="admin-icon-button" name="direction" value="down" disabled={index === categories.length - 1} aria-label={`Move ${category.name} down`}>↓</button>
+              </ActionForm>
+              <ActionForm action={archiveCategory.bind(null, account.id, menu.id, category.id)} className="admin-inline" confirm={`Remove the ${category.name} category and its dishes from this menu?`}>
+                <Submit className="admin-button danger small" pendingText="Removing…">Remove category</Submit>
+              </ActionForm>
+            </div>
+          </details>
+        </div>
+      </details>;
+    })}
+    <div className="admin-card">
+      <ActionForm action={addCategory.bind(null, account.id, menu.id)} resetOnSuccess>
+        <Field label="New category" hint="For example: Starters, Biryani, Desserts"><input name="name" required maxLength={60} /></Field>
+        <Submit pendingText="Adding…">Add category</Submit>
+      </ActionForm>
+    </div>
+
+    {/* ---- Publish ---- */}
+    <div className="admin-sticky-publish">
+      <ActionForm action={publishMenu.bind(null, account.id, menu.id)}>
+        <div className="admin-row">
+          <p className="grow">{unpublished
+            ? <><strong>Guests don't see your latest changes yet.</strong> Sold-out marks are the exception: they show at once.</>
+            : <>Guests see this menu as it is now.</>}</p>
+          <Link className="admin-button secondary small" href={`/admin/preview/${menu.id}/`}>Preview</Link>
+          <Submit className="admin-button publish" pendingText="Publishing…">Publish</Submit>
+        </div>
+      </ActionForm>
+    </div>
+
+    {/* ---- Menu details ---- */}
+    <details className="admin-card">
+      <summary><h2 style={{ margin: 0 }}>Menu details</h2></summary>
+      <ActionForm action={updateMenu.bind(null, account.id, menu.id)}>
+        <Field label="Title"><input name="title" defaultValue={menu.title} required maxLength={120} /></Field>
+        <Field label="Subtitle"><input name="subtitle" defaultValue={menu.subtitle} maxLength={160} /></Field>
+        <Field label="Introduction"><textarea name="intro" defaultValue={menu.intro} maxLength={600} rows={3} /></Field>
+        <div className="admin-grid three">
+          <Field label="Look"><select name="theme" defaultValue={menu.theme}>
+            {Object.entries(THEME_NAMES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select></Field>
+          <Field label="Shown from" hint="Optional"><input type="date" name="starts_on" defaultValue={menu.starts_on ?? ""} /></Field>
+          <Field label="Shown until" hint="Optional"><input type="date" name="ends_on" defaultValue={menu.ends_on ?? ""} /></Field>
+        </div>
+        <Field label="Web address" hint={live && !user.isStaff ? "Fixed once published, so links and QR codes keep working." : "Lowercase letters, numbers and hyphens."}>
+          <input name="slug" defaultValue={menu.slug} maxLength={60} pattern="[a-z0-9]+(-[a-z0-9]+)*" readOnly={Boolean(live) && !user.isStaff} autoCapitalize="off" />
+        </Field>
+        {menu.kind === "event" ? <>
+          <h3 style={{ margin: "8px 0 10px" }}>Event details</h3>
+          <div className="admin-grid two">
+            <Field label="Small heading" hint="For example: Christmas Eve buffet"><input name="eyebrow" defaultValue={str(settings.eyebrow)} maxLength={80} /></Field>
+            <Field label="Occasion" hint="For example: 24 December, 7 pm onwards"><input name="occasion" defaultValue={str(settings.occasion)} maxLength={120} /></Field>
+          </div>
+          <Field label="Prices" hint='One per line, as "Who | Price". For example: Adults | ₹1,499'>
+            <textarea name="pricing" defaultValue={formatPricing(settings.pricing)} rows={3} />
+          </Field>
+          <div className="admin-grid two">
+            <Field label="Highlight title" hint="Leave blank for no highlight"><input name="highlight_title" defaultValue={str(highlight.title)} maxLength={120} /></Field>
+            <Field label="Highlight label"><input name="highlight_label" defaultValue={str(highlight.label)} maxLength={60} /></Field>
+          </div>
+          <Field label="Highlight description"><textarea name="highlight_description" defaultValue={str(highlight.description)} maxLength={300} rows={2} /></Field>
+          <Field label="Closing note"><textarea name="note" defaultValue={str(settings.note)} maxLength={300} rows={2} /></Field>
+        </> : <>
+          <h3 style={{ margin: "8px 0 10px" }}>Today's offer</h3>
+          <p className="admin-muted">Leave the title blank for no offer. Ticked dishes show the regular total crossed out.</p>
+          <div className="admin-grid two">
+            <Field label="Offer title"><input name="offer_title" defaultValue={str(offer.title)} maxLength={120} /></Field>
+            <Field label="Offer price (₹)"><input name="offer_price" inputMode="decimal" defaultValue={str(offer.price)} /></Field>
+          </div>
+          <Field label="Offer description"><input name="offer_description" defaultValue={str(offer.description)} maxLength={300} /></Field>
+          <Field label="Terms"><input name="offer_terms" defaultValue={str(offer.terms)} maxLength={200} /></Field>
+          {dishes.length > 0 && <fieldset style={{ border: 0, padding: 0, margin: "0 0 14px" }}>
+            <legend className="admin-field" style={{ marginBottom: 6 }}>Dishes in the offer</legend>
+            {dishes.map(d => <label key={d.id} className="admin-check"><input type="checkbox" name="offer_dish" value={d.id} defaultChecked={offerDishes.has(d.id)} /> {d.name}</label>)}
+          </fieldset>}
+        </>}
+        <Submit>Save details</Submit>
+      </ActionForm>
+    </details>
+
+    {/* ---- History ---- */}
+    <details className="admin-card">
+      <summary><h2 style={{ margin: 0 }}>Published versions</h2></summary>
+      {versions.length === 0 ? <p className="admin-muted">Not published yet.</p> : <ul className="admin-list">
+        {versions.map(v => <li key={v.id} className="admin-row">
+          <span className="grow">Version {v.version} · {stamp(v.published_at)}</span>
+          {v.id === menu.published_version_id ? <Pill tone="live">Live</Pill>
+            : <ActionForm action={makeVersionLive.bind(null, account.id, menu.id, v.id)} className="admin-inline" confirm={`Show guests version ${v.version} again?`}>
+                <Submit className="admin-button secondary small" pendingText="Switching…">Make live</Submit>
+              </ActionForm>}
+        </li>)}
+      </ul>}
+      <div className="admin-actions" style={{ marginTop: 16 }}>
+        {live && <ActionForm action={unpublishMenu.bind(null, account.id, menu.id)} className="admin-inline" confirm="Hide this menu from guests? QR codes for it will show the venue's other menus.">
+          <Submit className="admin-button secondary small" pendingText="Hiding…">Hide from guests</Submit>
+        </ActionForm>}
+        <ActionForm action={deleteMenu.bind(null, account.id, menu.id)} className="admin-inline" confirm="Delete this menu? Guests will no longer see it.">
+          <Submit className="admin-button danger small" pendingText="Deleting…">Delete menu</Submit>
+        </ActionForm>
+      </div>
+    </details>
+  </>;
+}
+
+function DishFields({ dish }: { dish?: Dish }) {
+  return <>
+    <Field label="Dish name"><input name="name" defaultValue={dish?.name} required maxLength={80} /></Field>
+    <Field label="Description" hint="Optional, one line"><input name="detail" defaultValue={dish?.detail} maxLength={240} /></Field>
+    <div className="admin-grid two">
+      <Field label="Price (₹)" hint="Leave blank if included in a set price"><input name="price" inputMode="decimal" defaultValue={dish?.price ?? ""} /></Field>
+      <Field label="Food type"><select name="veg" defaultValue={dish?.veg === true ? "veg" : dish?.veg === false ? "nonveg" : ""}>
+        <option value="veg">Vegetarian</option><option value="nonveg">Non-vegetarian</option><option value="">Not stated</option>
+      </select></Field>
+    </div>
+    <label className="admin-check"><input type="checkbox" name="is_special" defaultChecked={dish?.is_special} /> Today's special</label>
+  </>;
+}
