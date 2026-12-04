@@ -1,6 +1,6 @@
 # GRWSURE Smart QR Menu — client presentation
 
-A responsive, animated Next.js presentation built from the supplied restaurant catalog. Configured for GitHub Pages and Vercel static hosting. See GITHUB-PAGES.md for the GitHub deployment workflow.
+A responsive, animated Next.js presentation built from the supplied restaurant catalog, and (on branch `multi-restaurant`) the multi-restaurant menu service behind it: one deployment and one Supabase database for many restaurants, with QR links, feedback and an opt-in guest list. See the multi-restaurant section of [AI-HANDOFF.md](AI-HANDOFF.md) for its setup; the static GitHub Pages notes below describe main.
 
 ## Continuing with another coding agent
 
@@ -25,7 +25,7 @@ Open http://localhost:3000.
 4. Use **npm run build**. Keep the framework's default output settings.
 5. Deploy and share Vercel's resulting URL.
 
-No environment variables or backend are required. next.config.ts enables a static export; a successful build also creates an **out/** folder for conventional static hosting. This project is not deployed through Codex Sites.
+On main, no environment variables or backend are required: next.config.ts enables a static export; a successful build also creates an **out/** folder for conventional static hosting. This project is not deployed through Codex Sites.
 
 ## What's included
 
@@ -49,7 +49,7 @@ npm run test:e2e
 npm run build
 ```
 
-For the Pages-equivalent build and browser check, follow [GITHUB-PAGES.md](GITHUB-PAGES.md). Run node tests/pages-export.mjs after building with NEXT_PUBLIC_BASE_PATH=/grwsure-menu.
+For the Pages-equivalent build and browser check on main, follow [GITHUB-PAGES.md](GITHUB-PAGES.md). On the multi-restaurant branch, run `npm run test:db`, then `npm run build` and `node tests/server-pages.mjs` with local Supabase running.
 
 Browser tests use installed Microsoft Edge in headless mode. To use a different installed Playwright browser channel, set PLAYWRIGHT_CHANNEL (for example, chromium after installing that Playwright browser). Screenshots and test output are generated under test-results/.
 

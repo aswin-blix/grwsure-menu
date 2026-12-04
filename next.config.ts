@@ -1,8 +1,10 @@
 import type { NextConfig } from 'next';
 
 const config: NextConfig = {
-  output: 'export',
-  basePath: process.env.NEXT_PUBLIC_BASE_PATH || '',
+  // Server mode: restaurants are added from the admin without a rebuild.
+  // Menu data is cached with `use cache` and refreshed by tag when it changes.
+  cacheComponents: true,
+  partialPrefetching: true,
   trailingSlash: true,
   images: { unoptimized: true },
   poweredByHeader: false,

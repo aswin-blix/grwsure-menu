@@ -17,28 +17,48 @@ GRWSURE Smart QR Menu is a client-facing presentation with four functional, stat
 
 Photos are deliberately placeholders; the owner will supply them later.
 
-## Planned direction (4 December 2026, in progress on branch multi-restaurant)
+## Multi-restaurant branch (4 December 2026, in progress, not deployed)
 
-The client approved the mockup. The owner now wants one deployment serving multiple restaurants, managed from an admin screen, with the same guest features as the demo (no search, ordering, payments or review collection). Only the database foundation (below) exists so far; the website on main is still the single-restaurant static demo, and the decisions in the next section describe that demo.
+Branch `multi-restaurant` turns the demo into one deployment serving many restaurants and hotels from one Supabase database. main is still the single-restaurant static demo, and "Decisions to preserve" below describes main. Do not merge this branch until hosting moves (see "Before merging").
 
-- Static export cannot add a restaurant without a rebuild (dynamic routes need generateStaticParams; dynamicParams is unsupported), so the plan is to drop output: 'export' and serve cached pages that revalidate when an admin saves.
-- Proposed: Supabase (Postgres, auth, storage, row-level security per restaurant), tenant routes such as /<restaurant>/<menu>/, short QR links that redirect and count scans, and a custom domain before any QR is printed.
-- This will supersede decisions 1, 3, 6 and 7 below (hosting, three-dish limit, JSON-only editing, photo placeholders) once the owner confirms and the work starts. Until then, keep following them.
-- Owner decisions: the admin is a website only, built phone-first (no mobile app for admin or guests); one database with account_id on every customer table; build it as a permanent design, not a stopgap; three placeholder plans editable by staff from the admin.
-- Admin logins default to two roles, GRWSURE staff (every account) and restaurant owners (their account only), by invitation with no public sign-up. The owner has not overridden this default.
-- Still open with the owner: the final domain (needed before real QR codes are generated), real pricing, and the Supabase project (Mumbai region suggested).
-- Supabase's built-in email sender is limited to 2 emails an hour, so owner invitations need a separate email provider (custom SMTP) before real use.
-- Host the database and server functions in an India region; guests are in India.
-- Do the server-mode switch on a branch. Removing output: 'export' on main breaks the GitHub Pages workflow, so keep the static demo live until the new domain is ready.
-- Cached menu pages should use `use cache` with `cacheTag`; `updateTag` (Server Actions only) shows an edit immediately, `revalidateTag(tag, 'max')` serves one stale view first. See node_modules/next/dist/docs/app/getting-started/revalidating.md.
-- `next dev` on 16.4.1 appended a "Next.js upgrade reminders" block to AGENTS.md. It is uncommitted; the owner has not decided whether to keep it.
+### Owner decisions
 
-### Database foundation (written 4 December 2026, not deployed)
+- One deployment, one database; every customer table has account_id, enforced with row-level security. Build it as a permanent design, not a stopgap.
+- Admin is a website only, built phone-first. No mobile app for admins or guests.
+- Admin logins: GRWSURE staff (every account) and restaurant owners (their own account), by invitation; public sign-up is off. This default has not been overridden.
+- Scope comes from the approved homepage plans, not only /demo/. Release 1: menus, festival menus, guest feedback with dish ratings, Google review button for every guest, opt-in guest list with consent and opt-out, monthly top-dishes report (Premium). Real ratings only; made-up ratings stay only on the JSON presentation demo.
+- Release 2, only when a paying restaurant asks: automated WhatsApp thank-you and festival broadcasts through Meta's WhatsApp Business Platform. message_log and per-plan WhatsApp allowances exist for it; nothing sends yet.
+- Three placeholder plans are seeded and editable by staff. Owners editing their own menus is unlimited; "10 changes a month" counts only changes GRWSURE staff make for them.
+- The demo restaurant (kaveri-kitchen) shows the whole guest journey, including the feedback form, but never stores what visitors type.
+- Still open: final domain (needed before real QR codes are printed), real pricing, the production Supabase project (Mumbai region suggested), an email provider for invitations (Supabase's built-in sender allows 2 emails an hour).
 
-- supabase/migrations/20261204000000_foundation.sql: accounts, memberships, staff, plans, outlets, menus, categories, dishes, menu_versions (published snapshots), sold_out, qr_links, scan_daily, audit_log, with row-level security, explicit grants, publish_menu() and record_scan().
-- Every customer-owned table has a required account_id; composite foreign keys stop a row being attached to another account's parent. No limit on dishes per category.
-- Three placeholder plans (basic 499, standard 999, premium 1499, setup 4999) are seeded with is_placeholder = true, mirroring lib/content.mjs. Staff can edit plans; owners cannot change their plan or status. The homepage still reads lib/content.mjs until the app is connected to the database.
-- npm run test:db applies the migrations to a throwaway local Postgres (needs initdb, pg_ctl, psql on PATH) using tests/db/supabase-stub.sql in place of Supabase's roles and auth.uid(), then runs tests/db/isolation.test.sql. It passed locally on PostgreSQL 17 on 4 December 2026. It is not part of npm test or CI, and the migration has not been applied to a real Supabase project.
+### What exists on the branch
+
+- supabase/migrations: 20261204000000_foundation.sql (accounts, staff, memberships, plans, outlets, menus, categories, dishes, menu_versions snapshots, sold_out, qr_links, scan_daily, audit_log, publish_menu, record_scan) and 20261204010000_feedback_guests_limits.sql (plan limits, feedback, feedback_dishes, guest_contacts, message_log, submit_feedback, outlet_features, menu_dish_ratings, monthly_dish_report, opt_out, app.publish_menu_unchecked).
+- Guests read only published snapshots; drafts never show. Sold-out is live, outside the snapshot. Feedback is written only by the website server (secret key) through submit_feedback, rate-limited to 3 an hour per salted address hash per restaurant.
+- supabase/seed.sql is generated from content/menus/*.json by `npm run db:seed:build`; npm test fails if it is out of date. It creates the Kaveri Kitchen demo account (Premium, is_demo) with four published menus and QR codes kkmenu, kkxmas, kkindian, kkdiwali.
+- next.config.ts: static export removed; cacheComponents and partialPrefetching on. Guest data is cached with `use cache` + cacheTag (tags in lib/menu-data.ts: outlet, menu, soldout, ratings) and cacheLife hours (sold-out: minutes). The admin must invalidate those tags when it changes data. On serverless hosts runtime cache entries may not persist between requests (see node_modules/next/dist/docs/app/api-reference/directives/use-cache.md); each uncached view costs two to four small queries.
+- Routes: /<outlet>/ (menus currently in date), /<outlet>/<menu>/ (menu page with feedback when the plan allows), /q/<code>/ (counts the scan, 302 to the menu with ?t=<code> as the table), /optout/<token>/. /demo/ and /menus/<slug>/ still render the JSON demo for the presentation and its existing QR codes.
+- Shared guest UI: components/guest/standard-menu.tsx, event-menu.tsx, feedback-form.tsx, guest.css. lib/guest-menu.mjs (snapshot to page model, prices, phone normalising, consent wording), lib/legacy-menus.mjs (JSON to the same model), lib/feedback-action.ts (server action), lib/supabase/ (clients, generated types: `npm run db:types`).
+- Not built yet: the admin (next step), homepage plans read from the database, image upload, scheduled event menus in the admin, invitation emails, CI for the branch, hosting.
+
+### Before merging
+
+- .github/workflows/pages.yml still builds a static export for GitHub Pages; it will fail on this branch. Replace it with CI (tests, typecheck, build, test:db) and deploy the server app on Vercel (Pro for commercial use) or similar, with the environment variables in .env.example.
+- Keep github.io QR destinations working (homepage QR images and any printed codes) or redirect them before switching hosts.
+
+### Local setup on this branch
+
+Docker must be running. From the repository root:
+
+```sh
+npm ci
+npx supabase start        # first run downloads images; applies migrations and seed
+cp .env.example .env.local  # fill from `npx supabase status`; FEEDBACK_HASH_SECRET = openssl rand -hex 32
+npm run dev
+```
+
+`npx supabase db reset` reapplies migrations and the seed. `npx supabase stop` shuts the stack down (data is kept). Open http://localhost:3000/kaveri-kitchen/ or http://localhost:3000/q/kkmenu/.
 
 ## Decisions to preserve
 
@@ -126,12 +146,13 @@ Stop and fix a failing step before proceeding. The shell does not automatically 
 
 For POSIX shells, use NEXT_PUBLIC_BASE_PATH=/grwsure-menu npm run build, then node tests/pages-export.mjs. The export test defaults to that prefix.
 
-- npm test: content/pricing/filtering contracts, exact category counts, photo fields/paths, dish references, offer arithmetic and independent QR PNG decoding. Current functional baseline: 16 passing tests (4 December 2026).
+- npm test: content/pricing/filtering contracts, exact category counts, photo fields/paths, dish references, offer arithmetic and independent QR PNG decoding; on the multi-restaurant branch also the guest-menu model, phone and price formatting, and that supabase/seed.sql matches the JSON. Baseline: 16 passing on main, 25 on the multi-restaurant branch (4 December 2026).
 - npm run typecheck: strict TypeScript.
 - npm run build: produces out/. A build alone does not prove browser functionality or live deployment.
-- node tests/pages-export.mjs: starts and stops its own static server, verifies repository-prefixed resources, QR screenshot decoding, all four menu pages, filters, absence of search/review forms, placeholders and mobile overflow; writes desktop/mobile screenshots to test-results/.
+- node tests/pages-export.mjs (main only; replaced by tests/server-pages.mjs on the multi-restaurant branch): starts and stops its own static server, verifies repository-prefixed resources, QR screenshot decoding, all four menu pages, filters, absence of search/review forms, placeholders and mobile overflow; writes desktop/mobile screenshots to test-results/.
 - npm run test:e2e: separate original presentation suite in tests/browser/site.spec.ts. playwright.config.ts starts/reuses a development server on port 3100. Run when presentation interactions change; unset NEXT_PUBLIC_BASE_PATH first.
-- npm run test:db: database access-rule tests described under "Database foundation"; run when anything in supabase/ changes.
+- npm run test:db: applies supabase/migrations to a throwaway local Postgres (initdb, pg_ctl, psql on PATH; no Docker needed), giving each tests/db/*.test.sql file its own fresh database with tests/db/supabase-stub.sql standing in for Supabase roles and auth.uid(). Run when anything in supabase/ changes. On 4 December 2026 both files also passed against the local Supabase stack (run each after `npx supabase db reset --no-seed`).
+- node tests/server-pages.mjs (multi-restaurant branch, replaces tests/pages-export.mjs): after `npm run build`, starts `next start` on port 3310 (or uses BASE_URL), loads tests/fixtures/guest-test-data.sql into local Supabase (SUPABASE_DB_URL or `supabase status`) and removes it afterwards. Covers the presentation, JSON demo menus and their QR images, the database demo restaurant, a Standard and a Basic restaurant, QR redirects, scan counts, sold-out, ratings, feedback, consent, opt-out, not-found pages and 320px layout. Passed locally on 4 December 2026.
 - node --test tests/dev-origin.test.mjs: optional HMR-specific checks; requires a separately running dev server on port 3000. Use for LAN/HMR configuration changes.
 
 Browser tests default to installed Microsoft Edge. On another machine, install a Playwright-supported browser and set PLAYWRIGHT_CHANNEL, e.g. chromium. Do not claim browser QA passed when the browser is unavailable.
