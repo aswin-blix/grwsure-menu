@@ -48,7 +48,7 @@ export default function Home(){
  <a className="button small-button" href="#contact">Let's talk <Arrow/></a>
  </nav></header>
  <main id="main">
- <section className="hero container">
+ <div className="hero-band"><section className="hero container">
  <div className="hero-copy">
  <p className="eyebrow"><span/> A smarter welcome for your guests</p>
  <h1>One little scan.<br/>A whole new<br/><em>experience.</em></h1>
@@ -64,7 +64,7 @@ export default function Home(){
  <span className="sample-note">Illustrative restaurant & menu</span>
  </motion.div>
  <a className="scroll-note" href="#story"><span>SCROLL TO DISCOVER</span><span aria-hidden="true">↓</span></a>
- </section>
+ </section></div>
  <div className="chapter-strip"><div className="container"><span>01 <b>Scan & discover</b></span><span>02 <b>Enjoy & review</b></span><span>03 <b>Thank & reconnect</b></span></div></div>
 
  <section className="qr-experience container" id="scan-demo" aria-labelledby="scan-heading">
@@ -122,8 +122,8 @@ export default function Home(){
  <div className="pricing-heading"><p className="eyebrow">An easy place to begin</p><h2>One setup.<br/><em>Your choice of plan.</em></h2><p>Start with a digital menu. Add feedback and guest follow-up when you're ready.</p><p className="pricing-placeholder">{pricingNote}</p>
  <div className="billing-switch" aria-label="Billing period"><button type="button" aria-pressed={!annual} onClick={()=>setAnnual(false)}>Monthly</button><button type="button" aria-pressed={annual} onClick={()=>setAnnual(true)}>Yearly <span>2 months free</span></button></div></div>
  <div className="setup-bar"><div><span className="eyebrow">One-time setup</span><p>Menu design & entry, your QR link, and table QR stickers or stands for up to 10 tables.</p></div><strong>₹4,999</strong></div>
- <div className="plans">{plans.map(plan=><article className={`plan ${plan.name==="Standard"?"featured":""}`} key={plan.name}>{plan.name==="Standard"&&<span className="popular">MOST POPULAR</span>}<h3>{plan.name}</h3><p>{plan.description}</p><div className="plan-price" aria-live="polite">₹{planFee(plan.monthly,annual).toLocaleString("en-IN")}<span>/{annual?"year":"month"}</span></div><small>{annual?"Annual plan fee · pay for 10, get 12 months":"Monthly plan fee"}</small><ul>{plan.features.map(feature=><li key={feature}><span aria-hidden="true">✓</span>{feature}</li>)}{plan.excluded.map(feature=><li className="excluded" key={feature}><span aria-hidden="true">—</span>{feature} <span className="sr-only">(not included)</span></li>)}</ul><a className={`button ${plan.name==="Standard"?"":"outline"}`} href={demoLink(plan.name+" QR Menu plan")}>Let's talk {plan.name} <Arrow/></a></article>)}</div>
- <div className="pricing-notes"><div><strong>First month free</strong><p>Try with real guests before paying monthly. Setup is charged separately.</p></div><div><strong>Extra tables?</strong><p>More than 10 tables: additional QR stands are quoted separately.</p></div><div><strong>Clear allowances</strong><p>WhatsApp limits are monthly totals. All prices exclude GST.</p></div></div><p className="fine-print">Annual pricing reflects the “pay 10, get 12” offer. Combining offers and any additional usage are confirmed before signup.</p>
+ <div className="plans">{plans.map(plan=><article className={`plan ${plan.name==="Standard"?"featured":""}`} key={plan.name}>{plan.name==="Standard"&&<span className="popular">MOST POPULAR</span>}<h3>{plan.name}</h3><p>{plan.description}</p><div className="plan-price" aria-live="polite">₹{planFee(plan.monthly,annual).toLocaleString("en-IN")}<span>/{annual?"year":"month"}</span></div><small>{annual?"Annual plan fee · pay for 10, get 12 months":"Monthly plan fee"}</small><ul>{plan.features.map(feature=><li key={feature}><span aria-hidden="true">✓</span>{feature}{plan.soon.includes(feature)&&<span className="soon-badge">Coming soon</span>}</li>)}{plan.excluded.map(feature=><li className="excluded" key={feature}><span aria-hidden="true">—</span>{feature} <span className="sr-only">(not included)</span></li>)}</ul><a className={`button ${plan.name==="Standard"?"":"outline"}`} href={demoLink(plan.name+" QR Menu plan")}>Let's talk {plan.name} <Arrow/></a></article>)}</div>
+ <div className="pricing-notes"><div><strong>First month free</strong><p>Try with real guests before paying monthly. Setup is charged separately.</p></div><div><strong>Extra tables?</strong><p>More than 10 tables: additional QR stands are quoted separately.</p></div><div><strong>Clear allowances</strong><p>WhatsApp thank-you and festival messages are coming soon; their limits will be monthly totals. All prices exclude GST.</p></div></div><p className="fine-print">Annual pricing reflects the “pay 10, get 12” offer. Combining offers and any additional usage are confirmed before signup.</p>
  </section>
 
  <section className="faq-section container"><div><p className="eyebrow">Before we begin</p><h2>A few good<br/><em>questions.</em></h2></div><div className="faq-list">
@@ -131,7 +131,7 @@ export default function Home(){
  ["Do guests need an app?","No. A phone camera and browser are enough to open the QR menu."],
  ["Who changes our menu?","Send changes to the GRWSURE team on WhatsApp. Every plan includes 10 menu changes per month."],
  ["Does this take orders or payments?","This proposal covers digital menu browsing, dish feedback and guest follow-up. Online ordering, payments and billing integrations are not included in the listed scope. Your team continues its existing service process."],
- ["How do reviews and WhatsApp work?","Standard and Premium include dish reviews, a Google review link and WhatsApp thank-you messages. Guests choose whether to provide their details and consent to messages. Marketing messages are for opted-in guests."],
+ ["How do reviews and WhatsApp work?","Standard and Premium include dish reviews and a Google review link. WhatsApp thank-you messages are coming soon. Guests choose whether to provide their details and consent to messages. Marketing messages are for opted-in guests."],
  ["Are the QR codes in these pictures live?","The QR in the Scan it. Experience it. section opens our working demo menu. QR codes within the original catalog pictures are illustrative. Your restaurant gets its own QR during setup."],
  ["What should we send you?","A photo of your menu, table count, WhatsApp number and Google review link. Your logo and dish photos are helpful if you have them."]
  ].map(([q,a])=><details key={q}><summary>{q}<span aria-hidden="true">+</span></summary><p>{a}</p></details>)}

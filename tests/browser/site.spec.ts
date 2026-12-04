@@ -29,9 +29,13 @@ test("guest demo, display picker and billing work",async({page})=>{
  await page.locator("summary").filter({hasText:"Does this take orders or payments?"}).click();
  await expect(page.locator("details[open]")).toContainText("not included");
  await expect(page.getByRole("link",{name:"Let's talk Standard"})).toHaveAttribute("href",/Standard%20QR%20Menu%20plan/);
+ await expect(page.locator(".plan").nth(1).locator("li").filter({hasText:"WhatsApp"})).toContainText("Coming soon");
+ await expect(page.locator(".plan").nth(0).locator(".soon-badge")).toHaveCount(0);
+ const icons=await page.evaluate(async()=>Promise.all(["/favicon.ico",...[...document.querySelectorAll("link[rel~=icon],link[rel=apple-touch-icon]")].map(l=>(l as HTMLLinkElement).href)].map(async u=>{const r=await fetch(u);return u+" "+r.status+" "+r.headers.get("content-type")})));
+ expect(icons.length).toBeGreaterThanOrEqual(3);for(const icon of icons)expect(icon).toMatch(/ 200 image\//);
  expect(errors).toEqual([]);
 });
-for(const size of [{width:1440,height:1000},{width:390,height:844},{width:320,height:740}]){
+for(const size of [{width:1440,height:1000},{width:1280,height:800},{width:1024,height:768},{width:390,height:844},{width:320,height:740}]){
  test("layout and images at "+size.width,async({page})=>{
  await page.setViewportSize(size);await page.goto("/");await page.evaluate(()=>document.fonts.ready);
  await expect(page.locator(".hero-art img")).toBeVisible();
