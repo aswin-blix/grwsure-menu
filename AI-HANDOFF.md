@@ -63,7 +63,7 @@ Branch `multi-restaurant` turns the demo into one deployment serving many restau
 
 - Live check of https://grwsure-menu.vercel.app/ (5 December 2026): production builds main (the static presentation); /admin/, restaurant pages, /q/ and /optout/ return 404 there. All presentation pages, links, filters and contact links worked. Its QR images point to aswin-blix.github.io, which redirects to aswinblix.dev; regenerate them for the final domain. Fixed on this branch since: sideways scroll at 1024–1280 px (hero orbit, now clipped by .hero-band), missing favicon (app/favicon.ico, icon.png, apple-icon.png made from the logo mark), WhatsApp plan lines marked "Coming soon".
 
-- .github/workflows/pages.yml still builds a static export for GitHub Pages; it will fail on this branch. Replace it with CI (tests, typecheck, build, test:db) and deploy the server app on Vercel (Pro for commercial use) or similar, with the environment variables in .env.example.
+- Deployment steps and owner decisions (5 December 2026: Vercel preview of this branch first, grwsure-menu.vercel.app as SITE_URL until a domain is chosen, Supabase built-in email for now, demo restaurant included): see [DEPLOY.md](DEPLOY.md). The GitHub Pages workflow was replaced by .github/workflows/ci.yml (tests, typecheck, test:db, build with placeholder keys; the build needs no database). Vercel deploys; the github.io site keeps its last deployment.
 - Keep github.io QR destinations working (homepage QR images and any printed codes) or redirect them before switching hosts.
 
 ### Local setup on this branch
@@ -87,7 +87,7 @@ npm run admin:staff -- --email you@example.test --password 'ChooseOne2026'
 
 ## Decisions to preserve
 
-1. Host on GitHub Pages. The owner offered Vercel as a fallback, but static Pages already meets the scope. Do not migrate hosting without a new request.
+1. Hosting (main): GitHub Pages for the static demo. On the multi-restaurant branch the owner chose Vercel with Supabase (5 December 2026, see DEPLOY.md); once merged, Vercel deploys main and GitHub Pages only keeps its last deployment.
 2. Each menu has a separate permanent URL and QR code. Editing dishes does not require a new QR. Never silently change slugs or the public domain.
 3. Exactly three dishes per category, including the standard presentation preview. Current totals: standard 9, Christmas 18, Indian Special 12, Diwali 12. Highlighted specials reuse dishes, not a fourth category item. Vegetarian filtering can show fewer.
 4. No search boxes. Keep category/section navigation and vegetarian filtering.
@@ -122,7 +122,7 @@ Stack versions are pinned in package.json/package-lock.json: Next.js 16.5.0 App 
 | Future real dish photos | public/images/menu/ |
 | Original PDF crops / local fonts | public/images/, public/fonts/ |
 | Static export settings | next.config.ts |
-| Publication | .github/workflows/pages.yml |
+| Publication | .github/workflows/pages.yml on main; Vercel plus .github/workflows/ci.yml (checks only) on the multi-restaurant branch |
 
 JSON imports use import attributes: with {type:"json"}. Keep the corresponding declaration files aligned with changes to exported data shapes.
 
@@ -189,6 +189,8 @@ No lint script is currently defined. Do not invent a successful lint result.
 
 Pushing to main triggers GitHub Actions and publishes the public site. Treat a push as deployment. Follow the current user's authorization; prior successful deployments are history, not unlimited authorization for unrelated changes.
 
+On the multi-restaurant branch, Vercel builds a preview for every pushed branch and production from main, and .github/workflows/ci.yml only runs checks (`gh run list --workflow ci.yml`). The rest of this section describes main before the merge.
+
 The workflow runs npm ci, unit tests, typecheck, and a static build using the base path from actions/configure-pages. It uploads out/ and deploys via actions/deploy-pages. It does not run browser tests; run those locally before publishing relevant UI changes.
 
 ```powershell
@@ -217,6 +219,7 @@ Never commit node_modules/, .next/, out/, test-results/, playwright-report/, env
 
 - [README.md](README.md): quick start.
 - [content/menus/README.md](content/menus/README.md): owner content/photo edits.
+- [DEPLOY.md](DEPLOY.md): production Supabase and Vercel setup, step by step.
 - [QR-DEMO.md](QR-DEMO.md): menu URLs and QR lifecycle.
 - [GITHUB-PAGES.md](GITHUB-PAGES.md): hosting configuration.
 - [ASSETS.md](ASSETS.md): asset provenance.

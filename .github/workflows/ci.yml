@@ -1,0 +1,36 @@
+name: Checks
+
+# Vercel builds and deploys the website (previews for branches, production from main).
+# This workflow only checks every push and pull request. The old GitHub Pages export was
+# removed; the github.io site keeps serving its last deployment for printed QR codes.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run typecheck
+      - name: Put PostgreSQL tools on PATH (preinstalled on the runner)
+        run: echo "$(ls -d /usr/lib/postgresql/*/bin | sort -V | tail -1)" >> "$GITHUB_PATH"
+      - run: npm run test:db
+      - name: Build (no database needed at build time)
+        run: npm run build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://example.invalid
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: build-only
+          SUPABASE_SECRET_KEY: build-only
+          FEEDBACK_HASH_SECRET: build-only
+          SITE_URL: https://example.invalid
