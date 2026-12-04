@@ -17,9 +17,9 @@ GRWSURE Smart QR Menu is a client-facing presentation with four functional, stat
 
 Photos are deliberately placeholders; the owner will supply them later.
 
-## Planned direction (4 December 2026, not yet built)
+## Planned direction (4 December 2026, in progress on branch multi-restaurant)
 
-The client approved the mockup. The owner now wants one deployment serving multiple restaurants, managed from an admin screen, with the same guest features as the demo (no search, ordering, payments or review collection). Nothing below is implemented yet; the repository is still the single-restaurant static demo, and the decisions in the next section describe that demo.
+The client approved the mockup. The owner now wants one deployment serving multiple restaurants, managed from an admin screen, with the same guest features as the demo (no search, ordering, payments or review collection). Only the database foundation (below) exists so far; the website on main is still the single-restaurant static demo, and the decisions in the next section describe that demo.
 
 - Static export cannot add a restaurant without a rebuild (dynamic routes need generateStaticParams; dynamicParams is unsupported), so the plan is to drop output: 'export' and serve cached pages that revalidate when an admin saves.
 - Proposed: Supabase (Postgres, auth, storage, row-level security per restaurant), tenant routes such as /<restaurant>/<menu>/, short QR links that redirect and count scans, and a custom domain before any QR is printed.
@@ -32,6 +32,13 @@ The client approved the mockup. The owner now wants one deployment serving multi
 - Do the server-mode switch on a branch. Removing output: 'export' on main breaks the GitHub Pages workflow, so keep the static demo live until the new domain is ready.
 - Cached menu pages should use `use cache` with `cacheTag`; `updateTag` (Server Actions only) shows an edit immediately, `revalidateTag(tag, 'max')` serves one stale view first. See node_modules/next/dist/docs/app/getting-started/revalidating.md.
 - `next dev` on 16.4.1 appended a "Next.js upgrade reminders" block to AGENTS.md. It is uncommitted; the owner has not decided whether to keep it.
+
+### Database foundation (written 4 December 2026, not deployed)
+
+- supabase/migrations/20261204000000_foundation.sql: accounts, memberships, staff, plans, outlets, menus, categories, dishes, menu_versions (published snapshots), sold_out, qr_links, scan_daily, audit_log, with row-level security, explicit grants, publish_menu() and record_scan().
+- Every customer-owned table has a required account_id; composite foreign keys stop a row being attached to another account's parent. No limit on dishes per category.
+- Three placeholder plans (basic 499, standard 999, premium 1499, setup 4999) are seeded with is_placeholder = true, mirroring lib/content.mjs. Staff can edit plans; owners cannot change their plan or status. The homepage still reads lib/content.mjs until the app is connected to the database.
+- npm run test:db applies the migrations to a throwaway local Postgres (needs initdb, pg_ctl, psql on PATH) using tests/db/supabase-stub.sql in place of Supabase's roles and auth.uid(), then runs tests/db/isolation.test.sql. It passed locally on PostgreSQL 17 on 4 December 2026. It is not part of npm test or CI, and the migration has not been applied to a real Supabase project.
 
 ## Decisions to preserve
 
@@ -124,6 +131,7 @@ For POSIX shells, use NEXT_PUBLIC_BASE_PATH=/grwsure-menu npm run build, then no
 - npm run build: produces out/. A build alone does not prove browser functionality or live deployment.
 - node tests/pages-export.mjs: starts and stops its own static server, verifies repository-prefixed resources, QR screenshot decoding, all four menu pages, filters, absence of search/review forms, placeholders and mobile overflow; writes desktop/mobile screenshots to test-results/.
 - npm run test:e2e: separate original presentation suite in tests/browser/site.spec.ts. playwright.config.ts starts/reuses a development server on port 3100. Run when presentation interactions change; unset NEXT_PUBLIC_BASE_PATH first.
+- npm run test:db: database access-rule tests described under "Database foundation"; run when anything in supabase/ changes.
 - node --test tests/dev-origin.test.mjs: optional HMR-specific checks; requires a separately running dev server on port 3000. Use for LAN/HMR configuration changes.
 
 Browser tests default to installed Microsoft Edge. On another machine, install a Playwright-supported browser and set PLAYWRIGHT_CHANNEL, e.g. chromium. Do not claim browser QA passed when the browser is unavailable.
