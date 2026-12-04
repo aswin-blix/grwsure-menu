@@ -1,6 +1,6 @@
 # Coding-agent handoff
 
-Last updated: 15 October 2026. Read this with [AGENTS.md](AGENTS.md) before changing the project. This file is repository context, not a substitute for inspecting current source and Git status.
+Last updated: 4 December 2026. Read this with [AGENTS.md](AGENTS.md) before changing the project. This file is repository context, not a substitute for inspecting current source and Git status.
 
 ## Project and current state
 
@@ -15,7 +15,23 @@ GRWSURE Smart QR Menu is a client-facing presentation with four functional, stat
 - Owner's working checkout: D:\AswinBlix\Projects\others\grwsure-menu
 - Last functional change before this documentation: 5bd05f9, exactly three dishes per category. That revision was deployed and its live browser checks passed. Recheck Git history and deployment status rather than assuming this remains HEAD.
 
-No known requested feature is pending at handoff. Photos are deliberately placeholders; the owner will supply them later.
+Photos are deliberately placeholders; the owner will supply them later.
+
+## Planned direction (4 December 2026, not yet built)
+
+The client approved the mockup. The owner now wants one deployment serving multiple restaurants, managed from an admin screen, with the same guest features as the demo (no search, ordering, payments or review collection). Nothing below is implemented yet; the repository is still the single-restaurant static demo, and the decisions in the next section describe that demo.
+
+- Static export cannot add a restaurant without a rebuild (dynamic routes need generateStaticParams; dynamicParams is unsupported), so the plan is to drop output: 'export' and serve cached pages that revalidate when an admin saves.
+- Proposed: Supabase (Postgres, auth, storage, row-level security per restaurant), tenant routes such as /<restaurant>/<menu>/, short QR links that redirect and count scans, and a custom domain before any QR is printed.
+- This will supersede decisions 1, 3, 6 and 7 below (hosting, three-dish limit, JSON-only editing, photo placeholders) once the owner confirms and the work starts. Until then, keep following them.
+- Owner decisions: the admin is a website only, built phone-first (no mobile app for admin or guests); one database with account_id on every customer table; build it as a permanent design, not a stopgap; three placeholder plans editable by staff from the admin.
+- Admin logins default to two roles, GRWSURE staff (every account) and restaurant owners (their account only), by invitation with no public sign-up. The owner has not overridden this default.
+- Still open with the owner: the final domain (needed before real QR codes are generated), real pricing, and the Supabase project (Mumbai region suggested).
+- Supabase's built-in email sender is limited to 2 emails an hour, so owner invitations need a separate email provider (custom SMTP) before real use.
+- Host the database and server functions in an India region; guests are in India.
+- Do the server-mode switch on a branch. Removing output: 'export' on main breaks the GitHub Pages workflow, so keep the static demo live until the new domain is ready.
+- Cached menu pages should use `use cache` with `cacheTag`; `updateTag` (Server Actions only) shows an edit immediately, `revalidateTag(tag, 'max')` serves one stale view first. See node_modules/next/dist/docs/app/getting-started/revalidating.md.
+- `next dev` on 16.4.1 appended a "Next.js upgrade reminders" block to AGENTS.md. It is uncommitted; the owner has not decided whether to keep it.
 
 ## Decisions to preserve
 
@@ -27,12 +43,12 @@ No known requested feature is pending at handoff. Photos are deliberately placeh
 6. The owner chose simple GitHub-editable files, not an admin CMS. Menu content is JSON; no browser upload interface.
 7. All dish photos remain blank for now. Use the existing themed placeholders. Real local photos can be added later.
 8. Christmas: red/evergreen/gold, curated from the supplied buffet reference; BD 6 adult / BD 3 kids as illustrative prices, no stale 2023 event date. Indian Special: cream/olive/terracotta, illustrative INR prices (not conversions of the reference). Diwali: plum/gold/diya motifs, vegetarian sample menu.
-9. Presentation pricing: setup ₹4,999 up to 10 tables; monthly ₹499 / ₹999 / ₹1,499, excluding GST; annual fee is ten monthly payments for twelve months. Extra table stands quoted separately.
+9. Presentation pricing is placeholder only (owner confirmed 4 December 2026): setup ₹4,999 up to 10 tables; monthly ₹499 / ₹999 / ₹1,499, excluding GST; annual fee is ten monthly payments for twelve months; extra table stands quoted separately. These are not confirmed GRWSURE prices. The pricing section shows an "Illustrative pricing" label from pricingNote in lib/content.mjs; keep it until real prices are supplied, and do not base costing or positioning on these figures.
 10. Keep demo labels. Restaurant identity, dishes, ratings and offers are illustrative.
 
 ## Architecture and source map
 
-Stack versions are pinned in package.json/package-lock.json: Next.js 16.4.1 App Router, React 19.3.1, Motion 14.2.0, TypeScript 7.0.2. Use Node 24 to match CI. Next.js local documentation is under node_modules/next/dist/docs; read relevant guidance before framework changes.
+Stack versions are pinned in package.json/package-lock.json: Next.js 16.5.0 App Router (upgraded from 16.4.1 on 4 December 2026 to clear npm audit advisories; npm audit then reported 0 vulnerabilities), React 19.3.1, Motion 14.2.0, TypeScript 7.0.2. Use Node 24 to match CI. Next.js local documentation is under node_modules/next/dist/docs; read relevant guidance before framework changes.
 
 | Concern | Source |
 | --- | --- |
@@ -103,7 +119,7 @@ Stop and fix a failing step before proceeding. The shell does not automatically 
 
 For POSIX shells, use NEXT_PUBLIC_BASE_PATH=/grwsure-menu npm run build, then node tests/pages-export.mjs. The export test defaults to that prefix.
 
-- npm test: content/pricing/filtering contracts, exact category counts, photo fields/paths, dish references, offer arithmetic and independent QR PNG decoding. Current functional baseline: 15 passing tests.
+- npm test: content/pricing/filtering contracts, exact category counts, photo fields/paths, dish references, offer arithmetic and independent QR PNG decoding. Current functional baseline: 16 passing tests (4 December 2026).
 - npm run typecheck: strict TypeScript.
 - npm run build: produces out/. A build alone does not prove browser functionality or live deployment.
 - node tests/pages-export.mjs: starts and stops its own static server, verifies repository-prefixed resources, QR screenshot decoding, all four menu pages, filters, absence of search/review forms, placeholders and mobile overflow; writes desktop/mobile screenshots to test-results/.

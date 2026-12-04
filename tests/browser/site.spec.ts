@@ -7,7 +7,7 @@ test("guest demo, display picker and billing work",async({page})=>{
  await page.getByRole("button",{name:"Preview the thank-you"}).click();
  await expect(page.getByRole("status")).toContainText("Choose a star rating");
  await page.getByRole("button",{name:"Meals",exact:true}).click();
- await expect(page.locator(".dish")).toHaveCount(2);
+ await expect(page.locator(".dish")).toHaveCount(3);
  await page.getByLabel("Veg only").check();
  await expect(page.locator(".dish")).toHaveCount(1);
  await expect(page.locator(".dish")).toContainText("South Indian Meals");
@@ -21,6 +21,7 @@ test("guest demo, display picker and billing work",async({page})=>{
  await expect(page.getByRole("status")).toContainText("5-star feedback");
  await page.getByRole("button",{name:"03 Entrance A-frame"}).click();
  await expect(page.locator(".display-image img")).toHaveAttribute("src","/images/entrance.webp");
+ await expect(page.locator(".pricing-placeholder")).toContainText("Illustrative pricing");
  await page.getByRole("button",{name:/Yearly/}).click();
  await expect(page.locator(".plan-price").nth(1)).toHaveText("₹9,990/year");
  await page.getByRole("button",{name:"Monthly",exact:true}).click();

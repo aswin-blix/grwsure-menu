@@ -41,6 +41,7 @@ try{
  await page.getByRole("button",{name:"03 Entrance A-frame"}).click();
  await expect(page.locator(".display-image img")).toHaveAttribute("src",prefix+"/images/entrance.webp");
  await page.locator(".display-image img").evaluate(img=>img.decode());
+ await expect(page.locator(".pricing-placeholder")).toContainText("Illustrative pricing");
  await page.getByRole("button",{name:/Yearly/}).click();
  await expect(page.locator(".plan-price").nth(1)).toHaveText("₹9,990/year");
  assert.equal(await page.evaluate(()=>document.fonts.check('16px '+getComputedStyle(document.body).fontFamily.split(",")[0])),true);

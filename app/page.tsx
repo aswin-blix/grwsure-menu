@@ -6,7 +6,7 @@ import DishImage from "../components/dish-image";
 import DishIcon from "../components/dish-icon";
 import EventMenuCards from "../components/event-menu-cards";
 import { AnimatePresence, motion, MotionConfig, useReducedMotion, useScroll, useSpring } from "motion/react";
-import { plans, planFee, filterMenu, thankYou, demoLink } from "../lib/content.mjs";
+import { plans, planFee, pricingNote, filterMenu, thankYou, demoLink } from "../lib/content.mjs";
 
 const chapters = [
  {label:"Discover",title:"The menu arrives before the waiter.",body:"One scan opens your restaurant's menu. Guests explore dishes, prices and today's special on their own phone. No app. No waiting for a menu card.",image:"menu-screen",caption:"Your restaurant. Beautifully on every phone.",tags:["Photos & prices","Today's Special","Dish ratings"]},
@@ -119,7 +119,7 @@ export default function Home(){
  </div></div></section>
 
  <section className="pricing-section container" id="pricing">
- <div className="pricing-heading"><p className="eyebrow">An easy place to begin</p><h2>One setup.<br/><em>Your choice of plan.</em></h2><p>Start with a digital menu. Add feedback and guest follow-up when you're ready.</p>
+ <div className="pricing-heading"><p className="eyebrow">An easy place to begin</p><h2>One setup.<br/><em>Your choice of plan.</em></h2><p>Start with a digital menu. Add feedback and guest follow-up when you're ready.</p><p className="pricing-placeholder">{pricingNote}</p>
  <div className="billing-switch" aria-label="Billing period"><button type="button" aria-pressed={!annual} onClick={()=>setAnnual(false)}>Monthly</button><button type="button" aria-pressed={annual} onClick={()=>setAnnual(true)}>Yearly <span>2 months free</span></button></div></div>
  <div className="setup-bar"><div><span className="eyebrow">One-time setup</span><p>Menu design & entry, your QR link, and table QR stickers or stands for up to 10 tables.</p></div><strong>₹4,999</strong></div>
  <div className="plans">{plans.map(plan=><article className={`plan ${plan.name==="Standard"?"featured":""}`} key={plan.name}>{plan.name==="Standard"&&<span className="popular">MOST POPULAR</span>}<h3>{plan.name}</h3><p>{plan.description}</p><div className="plan-price" aria-live="polite">₹{planFee(plan.monthly,annual).toLocaleString("en-IN")}<span>/{annual?"year":"month"}</span></div><small>{annual?"Annual plan fee · pay for 10, get 12 months":"Monthly plan fee"}</small><ul>{plan.features.map(feature=><li key={feature}><span aria-hidden="true">✓</span>{feature}</li>)}{plan.excluded.map(feature=><li className="excluded" key={feature}><span aria-hidden="true">—</span>{feature} <span className="sr-only">(not included)</span></li>)}</ul><a className={`button ${plan.name==="Standard"?"":"outline"}`} href={demoLink(plan.name+" QR Menu plan")}>Let's talk {plan.name} <Arrow/></a></article>)}</div>

@@ -65,7 +65,7 @@ Browser tests use installed Microsoft Edge in headless mode. To use a different 
 
 This is a client presentation and local interactive demo, not an operational QR-menu service. It does not store reviews, create a customer database, send messages, place orders or process payments. WhatsApp buttons open an enquiry draft; the visitor chooses whether to send it.
 
-Setup: ₹4,999 for up to 10 tables. Plans: ₹499 / ₹999 / ₹1,499 monthly, excluding GST. Extra table stands are quoted separately. Annual fees use ten monthly payments for twelve months. The first-month offer is shown separately; no unconfirmed stacking discount is calculated.
+Placeholder pricing, not confirmed (the page labels it as illustrative). Setup: ₹4,999 for up to 10 tables. Plans: ₹499 / ₹999 / ₹1,499 monthly, excluding GST. Extra table stands are quoted separately. Annual fees use ten monthly payments for twelve months. The first-month offer is shown separately; no unconfirmed stacking discount is calculated.
 
 Sample ratings and restaurant details are illustrative. Some additional sample dishes are invented solely for demonstrating categories. The source artwork includes example QR codes; these are not advertised as a live restaurant menu.
 
