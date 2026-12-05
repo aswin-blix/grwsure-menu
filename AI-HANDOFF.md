@@ -101,6 +101,23 @@ For the admin, create a local staff login, then sign in at http://localhost:3000
 npm run admin:staff -- --email you@example.test --password 'ChooseOne2026'
 ```
 
+## UI redesign (branch `ui-revamp`, started 6 December 2026; not on main, not pushed)
+
+The owner asked for a full redesign of the homepage, guest menus and admin: more interactive and professional, using Framer Motion, three.js and GSAP where they help, responsive and friendly on phones, with no loss of speed. The owner approved a sample page first (design-preview/index.html, untracked).
+
+- Direction: navy `#14213d` and saffron `#f28c1b` from the GRWSURE logo on white (tokens in app/globals.css), replacing the cream and serif look. One type family, Anek: public/fonts/anek-text.woff2 (weights 400 to 700) and anek-display.woff2 (the wide heading cut, 650 to 800) were cut from the OFL Anek Latin variable font with fonttools (`varLib.instancer`, then `pyftsubset` to Latin-1, common punctuation and the rupee sign), about 53 KB together; Anek Tamil, Malayalam and Devanagari come through next/font/google without preload, so a browser fetches a script only when a page shows it.
+- 3D only where it earns its download: the homepage hero QR code, and (planned) the guest's order status screen. Never on the menu list. The admin gets no 3D.
+- Phase 1, the homepage, is done (6 December 2026): app/page.tsx (server; builds the demo QR code from SITE_URL), components/home/home.tsx, journey.tsx, qr-stage.tsx, qr-scene.ts, app/home.css.
+  - The hero ships a plain SVG QR code. After the page has loaded and is idle, capable devices swap in the three.js scene (its own chunk, about 131 KB): skipped with reduced motion, data saver, under 4 GB of memory or under 4 cores, or without WebGL. It draws frames only while assembling, following a pointer or scrolling. Tiles are full width and evenly lit so the code scans; a browser test decodes it flat and tilted.
+  - The guest journey: on phones each step carries its own HTML phone screen; from 901px one phone is sticky and GSAP ScrollTrigger (imported when the section is near, never with reduced motion) ties the screens to the scroll position. An IntersectionObserver does the same job without GSAP.
+  - The homepage no longer imports the motion package; its transitions are CSS. Motion stays installed for the guest menus.
+  - Copy now says the product takes orders (hero, journey step 2, the orders-or-payments question). Prices are still placeholders.
+  - Measured on a throttled phone profile (390px, 1.6 Mbps, 150 ms, 4x CPU slowdown, local `next start`): before 557 KB and largest paint at 2.9 s; after 402 KB and 0.7 s, the 3D chunk included.
+- Until phases 2 and 3, guest and admin pages keep the old look: app/legacy.css (the former globals.css) is imported by components/guest/guest.css and app/admin/admin.css, and the DM Sans and DM Serif fonts stay in app/layout.tsx without preload. Remove both when those parts are redesigned.
+- Phase 2: guest menus, ordering sheet and order status (Motion for the category pill, Add counter, basket bar and sheet; a small 3D token on the status page only). Phase 3: admin (side bar on wide screens, tabs on phones, orders as a three-column board). Each phase: phone first, tap targets of 40px or more, measured against the baseline (guest menu 356 KB, admin login 342 KB before).
+- The homepage's festival QR images still carry the old github.io addresses (lib/event-menus.mjs); the hero code uses the live site.
+- Tests: tests/browser/site.spec.ts was rewritten for the new homepage (run it against `next start -p 3100` when a `next dev` is already running in this folder, since Next refuses a second dev server); tests/server-pages.mjs has a new homepage block.
+
 ## Decisions to preserve
 
 1. Hosting (main): GitHub Pages for the static demo. On the multi-restaurant branch the owner chose Vercel with Supabase (5 December 2026, see DEPLOY.md); once merged, Vercel deploys main and GitHub Pages only keeps its last deployment.
@@ -121,7 +138,7 @@ Stack versions are pinned in package.json/package-lock.json: Next.js 16.5.0 App 
 | Concern | Source |
 | --- | --- |
 | Presentation, story, contact, pricing UI | app/page.tsx |
-| Shared/global presentation styles | app/globals.css |
+| Design tokens and base styles | app/globals.css; homepage styles in app/home.css; pre-redesign styles in app/legacy.css until the guest and admin redesign |
 | Standard menu page and styles | app/demo/ |
 | Statically generated event routes | app/menus/[slug]/page.tsx |
 | Shared event rendering / themes | app/menus/event-menu-view.tsx, app/menus/events.css |

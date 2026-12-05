@@ -1,3 +1,5 @@
+/* The pre-redesign base styles, until this part is redesigned too. */
+@import "../legacy.css";
 /* GRWSURE admin. Phone first: one column, large touch targets, wider screens add room. */
 .admin{min-height:100vh;background:#f7f4ec;color:var(--navy);font-size:16px;line-height:1.5}
 .admin a{color:inherit}

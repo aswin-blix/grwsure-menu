@@ -1,3 +1,5 @@
+/* The pre-redesign base styles, until this part is redesigned too. */
+@import "../../app/legacy.css";
 /* Shared by guest menu pages: sold-out state, feedback form, menu list and opt-out. */
 .sold-out .dish-image,.sold-out .special-price,.sold-out .dish-bottom strong,.sold-out .event-dish-price{opacity:.45}
 .sold-out h3,.sold-out h4{text-decoration:line-through;text-decoration-thickness:1px}

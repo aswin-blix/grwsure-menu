@@ -42,14 +42,13 @@ try{
  page.on("pageerror",e=>errors.push(e.message));
  const fits=async(width,label)=>{await page.setViewportSize({width,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,label+" must fit "+width+"px")};
 
- // ---- Presentation homepage (unchanged) --------------------------------------------
+ // ---- Presentation homepage ----------------------------------------------------------
  await page.goto(base+"/",{waitUntil:"networkidle"});
  await page.evaluate(()=>document.fonts.ready);
  await expect(page.getByRole("heading",{level:1})).toContainText("One little scan");
- await expect(page.locator(".hero-art img")).toHaveAttribute("src","/images/hero.webp");
  await page.getByRole("button",{name:"Meals",exact:true}).click();
  await expect(page.locator(".dish")).toHaveCount(previewMenu.filter(dish=>dish.category==="Meals").length);
- await page.getByRole("button",{name:"03 Entrance A-frame"}).click();
+ await page.getByRole("button",{name:"Entrance A-frame"}).click();
  await expect(page.locator(".display-image img")).toHaveAttribute("src","/images/entrance.webp");
  await page.locator(".display-image img").evaluate(img=>img.decode());
  await expect(page.locator(".pricing-placeholder")).toContainText("Illustrative pricing");
@@ -57,10 +56,13 @@ try{
  await expect(page.locator(".plan-price").nth(1)).toHaveText("₹9,990/year");
  assert.equal(await page.evaluate(()=>document.fonts.check('16px '+getComputedStyle(document.body).fontFamily.split(",")[0])),true);
  await fits(390,"Presentation");
- await page.locator("#scan-demo").scrollIntoViewIfNeeded();
- await expect(page.locator(".live-qr-card img")).toBeVisible();
- const qrPixels=PNG.sync.read(await page.locator(".live-qr-card img").screenshot());
- assert.equal(jsQR(new Uint8ClampedArray(qrPixels.data),qrPixels.width,qrPixels.height)?.data,"https://aswin-blix.github.io/grwsure-menu/demo/","Rendered QR must scan to the published demo URL");
+ // The hero's code (3D once it has loaded) scans to the demo menu on the site's own address.
+ await page.setViewportSize({width:1440,height:1000});
+ await page.evaluate(()=>window.scrollTo({top:0,behavior:"instant"}));
+ await expect(page.locator(".qr-stage")).toHaveAttribute("data-live","true",{timeout:15000});
+ await page.waitForTimeout(3200);
+ const qrPixels=PNG.sync.read(await page.locator(".qr-stage").screenshot());
+ assert.match(jsQR(new Uint8ClampedArray(qrPixels.data),qrPixels.width,qrPixels.height)?.data??"",/^https?:\/\/.+\/demo\/$/,"The hero QR must scan to the demo menu");
 
  // ---- Original JSON demo menu --------------------------------------------------------
  await page.getByRole("link",{name:"Open the demo menu",exact:true}).click();

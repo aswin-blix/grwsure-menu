@@ -1,5 +1,14 @@
-import { test, expect } from "@playwright/test";
-test("guest demo, display picker and billing work",async({page})=>{
+import { test, expect, type Page } from "@playwright/test";
+import jsQR from "jsqr";
+import { PNG } from "pngjs";
+
+/** Reads the QR code in a screenshot of the hero stage, as a phone camera would. */
+async function scanStage(page: Page) {
+ const png=PNG.sync.read(await page.locator(".qr-stage").screenshot());
+ return jsQR(new Uint8ClampedArray(png.data),png.width,png.height)?.data;
+}
+
+test("guest demo, order board, display picker and billing work",async({page})=>{
  const errors:string[]=[];page.on("pageerror",e=>errors.push(e.message));
  await page.goto("/");
  await expect(page.getByRole("heading",{level:1})).toContainText("One little scan");
@@ -19,7 +28,23 @@ test("guest demo, display picker and billing work",async({page})=>{
  await expect(page.getByRole("status")).toHaveCount(0);
  await page.getByRole("button",{name:"Preview the thank-you"}).click();
  await expect(page.getByRole("status")).toContainText("5-star feedback");
- await page.getByRole("button",{name:"03 Entrance A-frame"}).click();
+
+ // The sample order screen: accepting moves an order across, and the sample can start over.
+ const column=(name:string)=>page.locator(".board-column").filter({has:page.getByRole("heading",{name:new RegExp("^"+name)})});
+ await expect(column("New").locator(".board-order")).toHaveCount(2);
+ await page.getByRole("button",{name:"Accept order 14"}).click();
+ await expect(column("New").locator(".board-order")).toHaveCount(1);
+ await expect(column("Preparing").locator(".board-order")).toHaveCount(2);
+ await page.getByRole("button",{name:"Served order 14"}).click();
+ await expect(column("Served")).toContainText("#14 Table 4");
+ await expect(page.getByRole("button",{name:"Start the sample again"})).toHaveCount(0);
+ await page.getByRole("button",{name:"Accept order 13"}).click();
+ await page.getByRole("button",{name:"Served order 13"}).click();
+ await page.getByRole("button",{name:"Served order 12"}).click();
+ await page.getByRole("button",{name:"Start the sample again"}).click();
+ await expect(column("New").locator(".board-order")).toHaveCount(2);
+
+ await page.getByRole("button",{name:"Entrance A-frame"}).click();
  await expect(page.locator(".display-image img")).toHaveAttribute("src","/images/entrance.webp");
  await expect(page.locator(".pricing-placeholder")).toContainText("Illustrative pricing");
  await page.getByRole("button",{name:/Yearly/}).click();
@@ -27,7 +52,8 @@ test("guest demo, display picker and billing work",async({page})=>{
  await page.getByRole("button",{name:"Monthly",exact:true}).click();
  await expect(page.locator(".plan-price").nth(1)).toHaveText("₹999/month");
  await page.locator("summary").filter({hasText:"Does this take orders or payments?"}).click();
- await expect(page.locator("details[open]")).toContainText("not included");
+ await expect(page.locator("details[open]")).toContainText("order from their table");
+ await expect(page.locator("details[open]")).toContainText("Online payments and billing software integrations are not included");
  await expect(page.getByRole("link",{name:"Let's talk Standard"})).toHaveAttribute("href",/Standard%20QR%20Menu%20plan/);
  await expect(page.locator(".plan").nth(1).locator("li").filter({hasText:"WhatsApp"})).toContainText("Coming soon");
  await expect(page.locator(".plan").nth(0).locator(".soon-badge")).toHaveCount(0);
@@ -35,34 +61,84 @@ test("guest demo, display picker and billing work",async({page})=>{
  expect(icons.length).toBeGreaterThanOrEqual(3);for(const icon of icons)expect(icon).toMatch(/ 200 image\//);
  expect(errors).toEqual([]);
 });
-for(const size of [{width:1440,height:1000},{width:1280,height:800},{width:1024,height:768},{width:390,height:844},{width:320,height:740}]){
- test("layout and images at "+size.width,async({page})=>{
+
+for(const size of [{width:1440,height:1000},{width:1280,height:800},{width:1024,height:768},{width:820,height:1100},{width:390,height:844},{width:320,height:740}]){
+ test("layout, images and tap sizes at "+size.width,async({page})=>{
  await page.setViewportSize(size);await page.goto("/");await page.evaluate(()=>document.fonts.ready);
- await expect(page.locator(".hero-art img")).toBeVisible();
+ await expect(page.locator(".qr-stage")).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
- await page.locator(".display-image").scrollIntoViewIfNeeded();await expect(page.locator(".display-image img")).toBeVisible();await page.locator(".display-image img").evaluate((img:HTMLImageElement)=>img.decode());await page.locator(".hero").scrollIntoViewIfNeeded();
+ await page.locator(".display-image").scrollIntoViewIfNeeded();await expect(page.locator(".display-image img")).toBeVisible();await page.locator(".display-image img").evaluate((img:HTMLImageElement)=>img.decode());
+ // Load every lazy image, then make sure none is broken.
+ await page.evaluate(async()=>{for(const img of document.querySelectorAll("img")){img.loading="eager";await img.decode().catch(()=>{})}});
  const missing=await page.locator("img").evaluateAll(imgs=>(imgs as HTMLImageElement[]).filter(i=>!i.complete||i.naturalWidth===0).map(i=>i.src));
  expect(missing).toEqual([]);
+ // Everything a finger has to hit is at least 40px tall (the header's text links only show on wide screens).
+ const small=await page.evaluate(()=>[...document.querySelectorAll<HTMLElement>("main a,main button,main summary,header a,header button,footer a")].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height<40&&!e.closest(".top-links")}).map(e=>(e.textContent||e.getAttribute("aria-label")||e.tagName).trim()+" "+Math.round(e.getBoundingClientRect().height)));
+ expect(small).toEqual([]);
  await page.evaluate(()=>window.scrollTo({top:0,behavior:"instant"}));await page.screenshot({path:"test-results/home-"+size.width+".png",fullPage:true});
  });
 }
+
+test("the hero QR code scans to the demo menu, in 3D and without it",async({page,browser})=>{
+ // Reduced motion: the 3D scene is never loaded and the plain code is shown.
+ const calm=await browser.newPage({reducedMotion:"reduce",viewport:{width:1280,height:800}});
+ const scripts:string[]=[];calm.on("request",r=>{if(r.resourceType()==="script")scripts.push(r.url())});
+ await calm.goto("/",{waitUntil:"networkidle"});await calm.waitForTimeout(3500);
+ await expect(calm.locator(".qr-stage")).toHaveAttribute("data-live","false");
+ const flat=await scanStage(calm);
+ expect(flat).toMatch(/^https?:\/\/.+\/demo\/$/);
+ const calmScripts=scripts.length;
+ await calm.close();
+
+ await page.setViewportSize({width:1280,height:800});
+ const all:string[]=[];page.on("request",r=>{if(r.resourceType()==="script")all.push(r.url())});
+ await page.goto("/",{waitUntil:"networkidle"});
+ await expect(page.locator(".qr-stage")).toHaveAttribute("data-live","true",{timeout:15000});
+ expect(all.length).toBeGreaterThan(calmScripts); // the 3D code arrived as its own, later download
+ await page.waitForTimeout(3200); // the tiles settle
+ expect(await scanStage(page)).toBe(flat);
+ // Tilted towards a corner, it still scans.
+ const box=(await page.locator(".qr-stage").boundingBox())!;
+ await page.mouse.move(box.x+box.width*.9,box.y+box.height*.15);await page.waitForTimeout(1500);
+ expect(await scanStage(page)).toBe(flat);
+});
+
+test("a phone is told to tap the code, a computer to scan it",async({browser})=>{
+ const phone=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+ await phone.goto("/");
+ await expect(phone.locator(".tip-tap")).toBeVisible();await expect(phone.locator(".tip-scan")).toBeHidden();
+ await expect(phone.locator(".qr-flat")).toHaveAttribute("href","/demo/");
+ await phone.close();
+ const desk=await browser.newPage({viewport:{width:1280,height:800}});
+ await desk.goto("/");
+ await expect(desk.locator(".tip-scan")).toBeVisible();await expect(desk.locator(".tip-tap")).toBeHidden();
+ await desk.close();
+});
+
 test("reduced motion keeps complete content and usable controls",async({page})=>{
  await page.emulateMedia({reducedMotion:"reduce"});await page.goto("/");
- await page.getByRole("button",{name:"02 Listen"}).click();
- await expect(page.locator(".story-stage img")).toHaveAttribute("src","/images/review-screen.webp");
+ await expect(page.locator(".journey-step")).toHaveCount(4);
+ for(const title of ["The menu arrives before the waiter.","They order from the table. You see it at once.","Every dish has a story. Let guests add theirs.","The meal ends. The connection doesn't."])await expect(page.getByRole("heading",{name:title})).toBeVisible();
  await expect(page.getByRole("link",{name:"Book your free demo"})).toHaveAttribute("href",/^https:\/\/wa.me\/916380111799/);
 });
 
-test("scrolling advances the story in a short desktop window",async({page})=>{
- await page.setViewportSize({width:1280,height:400});await page.emulateMedia({reducedMotion:"reduce"});
+test("scrolling moves the pinned phone through the visit on a desktop",async({page})=>{
+ await page.setViewportSize({width:1280,height:800});await page.emulateMedia({reducedMotion:"reduce"});
  const errors:string[]=[];page.on("console",msg=>{if(msg.type()==="error")errors.push(msg.text())});
  await page.goto("/");
- for(const [index,asset] of ["menu-screen","review-screen","thankyou-screen"].entries()){
- await page.locator(".story-chapter").nth(index).evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
- await expect(page.locator(".story-stage img")).toHaveAttribute("src","/images/"+asset+".webp");
+ for(const [index,screen] of ["scan","order","rate","thanks"].entries()){
+ await page.locator(".journey-step").nth(index).evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+ await expect(page.locator(".journey-phone")).toHaveAttribute("data-active",screen);
  }
  expect(errors).toEqual([]);
 });
+
+test("on a phone every step of the visit shows its own screen",async({page})=>{
+ await page.setViewportSize({width:390,height:844});await page.goto("/");
+ await expect(page.locator(".journey-visual")).toBeHidden();
+ for(const index of [0,1,2,3]){const screen=page.locator(".journey-step").nth(index).locator(".journey-inline");await screen.scrollIntoViewIfNeeded();await expect(screen).toBeVisible()}
+});
+
 test("keyboard access reaches the main content",async({page})=>{
  await page.goto("/");await page.keyboard.press("Tab");
  await expect(page.getByRole("link",{name:"Skip to content"})).toBeFocused();
