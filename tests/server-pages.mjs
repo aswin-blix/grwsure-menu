@@ -89,7 +89,8 @@ try{
  await page.screenshot({path:"test-results/demo-desktop.png",fullPage:true});
  for(const width of [390,320])await fits(width,"Demo");
  await page.getByRole("link",{name:"Back to the QR presentation"}).click();
- await expect(page).toHaveURL(new RegExp("/#scan-demo$"));
+ await expect(page).toHaveURL(new RegExp("/#demo$"));
+ await expect(page.locator("#demo")).toBeInViewport();
  await expect(page.locator(".event-qr-card")).toHaveCount(3);
  for(const menu of eventMenus){
   const card=page.locator(".event-qr-card").filter({has:page.locator('a[href="/menus/'+menu.slug+'/"]')});

@@ -19,7 +19,7 @@ async function removeNumber(formData: FormData) {
 }
 
 export default function Page({ params, searchParams }: { params: Params; searchParams: Search }) {
-  return <main className="outlet-menus optout"><Suspense fallback={null}><OptOut params={params} searchParams={searchParams} /></Suspense></main>;
+  return <main className="guest outlet-menus optout"><Suspense fallback={null}><OptOut params={params} searchParams={searchParams} /></Suspense></main>;
 }
 
 async function OptOut({ params, searchParams }: { params: Params; searchParams: Search }) {
@@ -30,6 +30,6 @@ async function OptOut({ params, searchParams }: { params: Params; searchParams: 
   return <>
     <h1>Remove my number</h1>
     <p>The restaurant will no longer contact you about offers or updates.</p>
-    <form action={removeNumber}><input type="hidden" name="token" value={token} /><button className="feedback-button" type="submit">Remove my number</button></form>
+    <form action={removeNumber}><input type="hidden" name="token" value={token} /><button className="guest-button" type="submit">Remove my number</button></form>
   </>;
 }

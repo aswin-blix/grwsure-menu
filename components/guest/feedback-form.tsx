@@ -36,16 +36,14 @@ export default function FeedbackForm({menu}:{menu:GuestMenu}){
  }
 
  if(result?.ok)return <section className="guest-feedback done" aria-live="polite">
-  <p className="feedback-eyebrow">Thank you</p>
   <h2 ref={thanks} tabIndex={-1}>Thank you for visiting {menu.outlet.name}!</h2>
   <p>Your feedback helps the kitchen. We hope to welcome you again soon.</p>
   {result.demo&&<p className="feedback-note">This is a demo, so nothing you entered was saved.</p>}
-  {result.googleReviewUrl&&<a className="feedback-button" href={result.googleReviewUrl} target="_blank" rel="noopener noreferrer">Share your experience on Google ↗</a>}
+  {result.googleReviewUrl&&<a className="guest-button" href={result.googleReviewUrl} target="_blank" rel="noopener noreferrer">Share your experience on Google</a>}
   {result.optOutPath&&<p className="feedback-note">Changed your mind? <a href={result.optOutPath}>Remove my number</a></p>}
  </section>;
 
  return <section className="guest-feedback" aria-labelledby="feedback-heading">
-  <p className="feedback-eyebrow">After your meal</p>
   <h2 id="feedback-heading">How was your meal?</h2>
   <form onSubmit={send} noValidate>
    <Stars label="Overall rating" value={rating} onChange={setRating}/>
@@ -61,7 +59,7 @@ export default function FeedbackForm({menu}:{menu:GuestMenu}){
     {phone.trim()&&<label className="feedback-consent"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/>{consentText(menu.outlet.name)}</label>}
    </fieldset>}
    {result&&!result.ok&&<p className="feedback-error" role="alert">{result.error}</p>}
-   <button className="feedback-button" type="submit" disabled={pending}>{pending?"Sending…":"Send feedback"}</button>
+   <button className="guest-button" type="submit" disabled={pending}>{pending?"Sending…":"Send feedback"}</button>
    {menu.feedback.demo&&<p className="feedback-note">Demo: nothing you enter here is saved.</p>}
   </form>
  </section>;

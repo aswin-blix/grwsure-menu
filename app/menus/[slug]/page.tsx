@@ -3,7 +3,6 @@ import {notFound} from "next/navigation";
 import EventMenu from "../../../components/guest/event-menu";
 import {eventMenus} from "../../../lib/event-menus.mjs";
 import {legacyEventMenu} from "../../../lib/legacy-menus.mjs";
-import "../events.css";
 import "../../../components/guest/guest.css";
 export function generateStaticParams(){return eventMenus.map(({slug})=>({slug}));}
 export async function generateMetadata({params}:{params:Promise<{slug:string}>}):Promise<Metadata>{

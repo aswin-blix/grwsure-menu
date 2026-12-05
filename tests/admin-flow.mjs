@@ -485,6 +485,17 @@ try {
   await biryaniCard.getByRole("button", { name: "Add Chicken Biryani (Full)" }).click();
   await expect(guestPage.locator(".order-bar")).toContainText("3 items · ₹620");
   await fits("Guest menu with an order");
+  await guestPage.screenshot({ path: "test-results/guest-menu-order-bar.png" });
+  // The sheet closes with Escape and with its close button, and the basket stays.
+  await guestPage.locator(".order-bar").click();
+  await expect(guestPage.getByRole("dialog", { name: "Your order" })).toBeVisible();
+  await guestPage.screenshot({ path: "test-results/guest-order-sheet.png" });
+  await guestPage.keyboard.press("Escape");
+  await expect(guestPage.getByRole("dialog", { name: "Your order" })).toBeHidden();
+  await guestPage.locator(".order-bar").click();
+  await guestPage.getByRole("dialog", { name: "Your order" }).getByRole("button", { name: "Close" }).click();
+  await expect(guestPage.getByRole("dialog", { name: "Your order" })).toBeHidden();
+  await expect(guestPage.locator(".order-bar")).toContainText("3 items · ₹620");
   // The basket survives a reload in the same tab, without the table code in the address.
   await guestPage.goto(`/${SLUG}/menu/`);
   await expect(guestPage.locator(".order-bar")).toContainText("3 items · ₹620");
@@ -505,6 +516,9 @@ try {
   await expect(guestPage.getByRole("status")).toContainText("Sent to the restaurant");
   await expect(guestPage.locator(".order-items")).toContainText("1 × Chicken Biryani (Full)");
   await fits("Order status");
+  // The order sheet must not stay open behind the status page, where it would block taps.
+  await expect(guestPage.locator("dialog[open]")).toHaveCount(0);
+  await guestPage.screenshot({ path: "test-results/guest-order-status.png", fullPage: true });
   assert.equal(sql(`select total || '|' || table_label || '|' || guest_name || '|' || note || '|' || status from public.orders where account_id = '${accountId}'`), "620.00|Table 7|Asha|Less spicy please|new");
 
   // The owner's Orders screen shows it; accepting and serving update the guest's page.

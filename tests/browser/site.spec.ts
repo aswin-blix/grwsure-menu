@@ -79,6 +79,29 @@ for(const size of [{width:1440,height:1000},{width:1280,height:800},{width:1024,
  });
 }
 
+// Guest pages are read on phones at the table: nothing may run off the side, and every
+// control has to be big enough for a thumb.
+for(const path of ["/demo/","/menus/christmas/","/menus/indian-special/","/menus/diwali/"]){
+ for(const size of [{width:320,height:740},{width:390,height:844},{width:1280,height:800}]){
+  test("guest page "+path+" fits and is easy to tap at "+size.width,async({page})=>{
+  const errors:string[]=[];page.on("pageerror",e=>errors.push(e.message));
+  await page.setViewportSize(size);await page.goto(path);await page.evaluate(()=>document.fonts.ready);
+  await expect(page.locator("h1")).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  const small=await page.evaluate(()=>[...document.querySelectorAll<HTMLElement>(".guest a,.guest button,.guest input[type=checkbox],.guest summary")].filter(e=>{
+   const target=e.matches("input")?e.closest("label")??e:e;const r=target.getBoundingClientRect();
+   return r.width>0&&!e.classList.contains("skip-link")&&(r.height<40||r.width<40);
+  }).map(e=>(e.textContent||e.getAttribute("aria-label")||e.tagName).trim().slice(0,40)));
+  expect(small).toEqual([]);
+  // The category bar stays reachable while scrolling through the dishes.
+  const bar=page.locator(path==="/demo/"?".menu-bar":".event-categories");
+  await page.evaluate(()=>window.scrollTo({top:document.body.scrollHeight*0.6,behavior:"instant"}));
+  await expect(bar).toBeInViewport();
+  expect(errors).toEqual([]);
+  });
+ }
+}
+
 test("the hero QR code scans to the demo menu, in 3D and without it",async({page,browser})=>{
  // Reduced motion: the 3D scene is never loaded and the plain code is shown.
  const calm=await browser.newPage({reducedMotion:"reduce",viewport:{width:1280,height:800}});

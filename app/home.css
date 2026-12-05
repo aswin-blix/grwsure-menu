@@ -74,10 +74,6 @@ html{scroll-behavior:smooth;scroll-padding-top:84px}
 .mini-dish em{display:block;font-style:normal;color:var(--soft);margin-top:2px}
 .mini-photo{height:54px;border-radius:11px;background:linear-gradient(135deg,#ffe2b8,#f6b860)}
 .mini-dish:nth-child(even) .mini-photo{background:linear-gradient(135deg,#d6f0df,#8fcfa6)}
-.diet{flex:none;width:13px;height:13px;border:1.6px solid var(--chili);border-radius:3px;display:inline-grid;place-items:center}
-.diet::after{content:"";width:5.5px;height:5.5px;border-radius:50%;background:var(--chili)}
-.diet.veg{border-color:var(--leaf)}
-.diet.veg::after{background:var(--leaf)}
 .mini-order ol{list-style:none;margin:6px 0 0;padding:0}
 .mini-order li{position:relative;padding:0 0 18px 26px;font-weight:650;color:var(--soft)}
 .mini-order li span{display:block;font-weight:400;font-size:12px;color:var(--soft)}
@@ -129,14 +125,6 @@ html{scroll-behavior:smooth;scroll-padding-top:84px}
 .veg-toggle{display:flex;align-items:center;gap:8px;min-height:44px;font-size:15px;cursor:pointer}
 .veg-toggle input{width:20px;height:20px;accent-color:var(--leaf)}
 
-/* Toggle rows with a sliding highlight */
-.tabs{position:relative;display:inline-flex;gap:2px;padding:4px;border-radius:26px;background:var(--mist);max-width:100%}
-.tabs button{position:relative;z-index:1;border:0;background:none;min-height:40px;padding:6px 15px;border-radius:22px;font-size:15.5px;color:var(--soft);transition:color .2s;white-space:nowrap}
-.tabs button[aria-pressed=true]{color:#fff}
-.tabs-pill{position:absolute;border-radius:22px;background:var(--ink);transition:left .32s var(--spring),top .32s var(--spring),width .32s var(--spring)}
-.tabs button small{font-size:13px;margin-left:4px;opacity:.85}
-.tabs-wrap{flex-wrap:wrap;border-radius:18px}
-
 .dish-list{display:grid;min-height:290px;align-content:start}
 .dish{display:grid;grid-template-columns:60px 1fr auto;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--rule);animation:dish-in .35s var(--out) both}
 .dish:nth-child(2){animation-delay:50ms}
@@ -149,11 +137,6 @@ html{scroll-behavior:smooth;scroll-padding-top:84px}
 .dish-content small{font-size:13px;color:var(--saffron-deep)}
 .dish-price{font-weight:700}
 .dish-empty{color:var(--soft);padding:20px 0}
-.dish-image{width:100%;height:100%;overflow:hidden;border-radius:inherit}
-.dish-image>img{width:100%;height:100%;object-fit:cover}
-.dish-image-placeholder{width:100%;height:100%;display:grid;place-items:center}
-.dish-image-placeholder>svg{width:34px;height:auto}
-.dish-image-placeholder>span{display:none}
 .demo-review{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin:16px 0 12px}
 .demo-review div:first-child{display:grid;line-height:1.3}
 .demo-review small{color:var(--soft);font-size:14px}

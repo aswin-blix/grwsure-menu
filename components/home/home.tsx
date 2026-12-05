@@ -1,11 +1,12 @@
 "use client";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { assetPath } from "../../lib/assets";
 import { specials } from "../../lib/demo-menu.mjs";
 import { eventMenus } from "../../lib/event-menus.mjs";
 import { demoLink, filterMenu, planFee, plans, pricingNote, thankYou } from "../../lib/content.mjs";
 import DishImage from "../dish-image";
 import EventMotif from "../event-motif";
+import Tabs from "../tabs";
 import Journey from "./journey";
 import QrStage from "./qr-stage";
 
@@ -32,29 +33,6 @@ const firstOrders: DemoOrder[] = [
   { id: 11, table: "Table 7", items: "3 × Veg Biryani", total: 480, column: "served" },
 ];
 const columns = [["new", "New"], ["preparing", "Preparing"], ["served", "Served"]] as const;
-
-/** A row of toggle buttons with one highlight that slides to the pressed button. */
-function Tabs({ label, options, value, onChange, className = "" }: {
-  label: string; options: { value: string; label: React.ReactNode; name?: string }[]; value: string; onChange: (value: string) => void; className?: string;
-}) {
-  const row = useRef<HTMLDivElement>(null);
-  const [pill, setPill] = useState<{ left: number; width: number; top: number; height: number } | null>(null);
-  useLayoutEffect(() => {
-    const measure = () => {
-      const button = row.current?.querySelector<HTMLElement>("[aria-pressed=true]");
-      if (button) setPill({ left: button.offsetLeft, width: button.offsetWidth, top: button.offsetTop, height: button.offsetHeight });
-    };
-    measure();
-    // Sizes change when the web font arrives or the row wraps.
-    const observer = new ResizeObserver(measure);
-    if (row.current) observer.observe(row.current);
-    return () => observer.disconnect();
-  }, [value]);
-  return <div className={"tabs " + className} role="group" aria-label={label} ref={row}>
-    {pill && <span className="tabs-pill" style={pill} aria-hidden="true" />}
-    {options.map(option => <button type="button" key={option.value} aria-label={option.name} aria-pressed={option.value === value} onClick={() => onChange(option.value)}>{option.label}</button>)}
-  </div>;
-}
 
 export default function Home({ qr }: { qr: { bits: string; size: number } }) {
   const [category, setCategory] = useState("Biryani");

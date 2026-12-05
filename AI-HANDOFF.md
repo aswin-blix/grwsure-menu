@@ -11,7 +11,7 @@ GRWSURE Smart QR Menu is a client-facing presentation with four functional, stat
 - Live presentation: https://aswin-blix.github.io/grwsure-menu/
 - Standard demo: https://aswin-blix.github.io/grwsure-menu/demo/
 - Event demos: /grwsure-menu/menus/christmas/, /grwsure-menu/menus/indian-special/, /grwsure-menu/menus/diwali/
-- Homepage QR sections: #scan-demo and #event-menus.
+- Homepage QR sections: #demo and #event-menus.
 - Owner's working checkout: D:\AswinBlix\Projects\others\grwsure-menu
 - Last functional change before this documentation: 5bd05f9, exactly three dishes per category. That revision was deployed and its live browser checks passed. Recheck Git history and deployment status rather than assuming this remains HEAD.
 
@@ -113,10 +113,16 @@ The owner asked for a full redesign of the homepage, guest menus and admin: more
   - The homepage no longer imports the motion package; its transitions are CSS. Motion stays installed for the guest menus.
   - Copy now says the product takes orders (hero, journey step 2, the orders-or-payments question). Prices are still placeholders.
   - Measured on a throttled phone profile (390px, 1.6 Mbps, 150 ms, 4x CPU slowdown, local `next start`): before 557 KB and largest paint at 2.9 s; after 402 KB and 0.7 s, the 3D chunk included.
-- Until phases 2 and 3, guest and admin pages keep the old look: app/legacy.css (the former globals.css) is imported by components/guest/guest.css and app/admin/admin.css, and the DM Sans and DM Serif fonts stay in app/layout.tsx without preload. Remove both when those parts are redesigned.
-- Phase 2: guest menus, ordering sheet and order status (Motion for the category pill, Add counter, basket bar and sheet; a small 3D token on the status page only). Phase 3: admin (side bar on wide screens, tabs on phones, orders as a three-column board). Each phase: phone first, tap targets of 40px or more, measured against the baseline (guest menu 356 KB, admin login 342 KB before).
+- Phase 2, guest pages, is built and tested locally (7 December 2026), not yet measured for speed or shown to the owner. components/guest/guest.css was rewritten from scratch (phone first, scoped under `.guest`, no legacy import); app/demo/menu.css and app/menus/events.css were deleted.
+  - Menu (standard-menu.tsx): sticky top bar and sticky category bar (shared components/tabs.tsx), specials swipe sideways on phones, dish rows with the photo on the right and Add on its lower edge; dishes with sizes get one row per size and hide the summary price line. The veg mark sits beside the dish heading, not inside it, so the heading's name stays the dish name.
+  - Ordering: the basket bar and the order sheet (order-sheet.tsx, Motion loaded only with the sheet, prefetched on the first Add). The sheet is a native modal `<dialog>`: closes with Escape, the close button, a tap outside or a drag down by its handle. It must be closed before moving to the status page, or it stays open invisibly and blocks taps there (fixed; tests/admin-flow.mjs checks no dialog is left open).
+  - Order status (order-status.tsx): a drawn serving dish, swapped on capable devices for a small three.js one (order-token.ts) that turns on each status change and lifts its lid when served, drawing nothing in between.
+  - Festival menus share one layout with five colours per theme. "Back to the QR presentation" now goes to `/#demo`.
+  - Still to do in phase 2: measure /demo/ against the 356 KB baseline; check the order bar's "3 items" spacing on a real phone (a test screenshot showed the number large and touching "items", probably caught mid-animation).
+- app/legacy.css is now imported only by app/admin/admin.css; the DM Sans and DM Serif fonts stay in app/layout.tsx without preload. Remove both in phase 3.
+- Phase 3: admin (side bar on wide screens, tabs on phones, orders as a three-column board, no 3D), measured against the admin login baseline (342 KB). Each phase: phone first, tap targets of 40px or more.
 - The homepage's festival QR images still carry the old github.io addresses (lib/event-menus.mjs); the hero code uses the live site.
-- Tests: tests/browser/site.spec.ts was rewritten for the new homepage (run it against `next start -p 3100` when a `next dev` is already running in this folder, since Next refuses a second dev server); tests/server-pages.mjs has a new homepage block.
+- Tests: tests/browser/site.spec.ts was rewritten for the new homepage (run it against `next start -p 3100` when a `next dev` is already running in this folder, since Next refuses a second dev server); tests/server-pages.mjs has a new homepage block. site.spec.ts also checks the demo and festival menus at 320, 390 and 1280px for overflow, tap sizes and the sticky category bar.
 
 ## Decisions to preserve
 

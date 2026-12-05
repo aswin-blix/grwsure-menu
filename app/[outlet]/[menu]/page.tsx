@@ -5,8 +5,6 @@ import EventMenu from "../../../components/guest/event-menu";
 import StandardMenu from "../../../components/guest/standard-menu";
 import Unavailable from "../../../components/guest/unavailable";
 import { getOutlet, loadGuestMenu } from "../../../lib/menu-data";
-import "../../demo/menu.css";
-import "../../menus/events.css";
 import "../../../components/guest/guest.css";
 
 type Params = Promise<{ outlet: string; menu: string }>;

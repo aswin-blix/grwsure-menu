@@ -1,11 +1,50 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { canAfford3d, whenIdle } from "../../lib/can-3d";
 import { formatPrice } from "../../lib/guest-menu.mjs";
 import { getOrderStatus, type OrderView } from "../../lib/order-action";
 import { ORDER_STATUS, ORDER_STEPS, isFinished } from "../../lib/order.mjs";
 
 const CHECK_EVERY = 8000;
 const time = (value: string) => new Intl.DateTimeFormat("en-IN", { timeStyle: "short" }).format(new Date(value));
+
+/**
+ * The picture at the top of the page: a drawn serving dish, replaced on capable devices by a
+ * 3D one that turns when the status changes and lifts its lid when the order is served.
+ */
+function Token({ status }: { status: OrderView["status"] }) {
+  const box = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const scene = useRef<{ update(served: boolean): void; dispose(): void }>(undefined);
+  const [live, setLive] = useState(false);
+  const latest = useRef(status);
+  latest.current = status;
+
+  useEffect(() => {
+    if (!canAfford3d()) return;
+    let cancelled = false;
+    const cancelIdle = whenIdle(() => {
+      import("./order-token").then(({ mountOrderToken }) => {
+        if (cancelled || !canvas.current || !box.current) return;
+        try {
+          scene.current = mountOrderToken(canvas.current, box.current);
+          scene.current.update(latest.current === "served");
+          setLive(true);
+        } catch { /* no WebGL: the drawing stays */ }
+      }).catch(() => { /* offline or blocked: the drawing stays */ });
+    });
+    return () => { cancelled = true; cancelIdle(); scene.current?.dispose(); scene.current = undefined; };
+  }, []);
+  useEffect(() => { scene.current?.update(status === "served"); }, [status]);
+
+  return <div className="order-stage" ref={box} data-live={live} data-status={status} aria-hidden="true">
+    <svg className="order-stage-drawing" viewBox="0 0 120 90" fill="none">
+      <g className="order-stage-lid"><path d="M24 62a36 36 0 0 1 72 0Z" fill="#f28c1b" /><circle cx="60" cy="22" r="5" fill="#dfe5ee" /></g>
+      <rect x="10" y="62" width="100" height="8" rx="4" fill="#dfe5ee" />
+    </svg>
+    <canvas ref={canvas} />
+  </div>;
+}
 
 export default function OrderStatusView({ token, initial }: { token: string; initial: OrderView }) {
   const [order, setOrder] = useState(initial);
@@ -31,18 +70,18 @@ export default function OrderStatusView({ token, initial }: { token: string; ini
   const step = ORDER_STEPS.indexOf(order.status);
   const price = (amount: number) => formatPrice(Number(amount), order.currency);
   const menuLink = order.menu_slug ? `/${order.outlet_slug}/${order.menu_slug}/` : `/${order.outlet_slug}/`;
-  return <main className="order-page">
+  return <main className="guest order-page">
+    <Token status={order.status} />
     <div className="order-card">
-      <p className="feedback-eyebrow">{order.outlet_name}</p>
+      <p className="order-outlet">{order.outlet_name}{order.table_label && <> <span className="order-table">{order.table_label}</span></>}</p>
       <h1>Order {order.number}</h1>
-      {order.table_label && <p className="order-table">{order.table_label}</p>}
+      <div className={"order-state" + (order.status === "cancelled" ? " cancelled" : "")} role="status" aria-live="polite">
+        <strong key={order.status}>{status.guest}</strong><p>{status.detail}</p>
+      </div>
       {order.status !== "cancelled" && <ol className="order-steps" aria-label="Order progress">
         {ORDER_STEPS.map((s, i) => <li key={s} className={i < step || (i === step && s === "served") ? "done" : i === step ? "current" : undefined}
           aria-current={i === step ? "step" : undefined}>{ORDER_STATUS[s].guest}</li>)}
       </ol>}
-      <div className={"order-state" + (order.status === "cancelled" ? " cancelled" : "")} role="status" aria-live="polite">
-        <strong>{status.guest}</strong><p>{status.detail}</p>
-      </div>
       <ul className="order-items">
         {order.items.map((item, i) => <li key={i}>
           <span>{item.quantity} × {item.name}{item.option && ` (${item.option})`}</span>
@@ -56,7 +95,7 @@ export default function OrderStatusView({ token, initial }: { token: string; ini
         {!isFinished(order.status) && " This page updates on its own."}
         {offline && " We couldn't check for updates; we'll keep trying."}
       </p>
-      <a className="order-back" href={menuLink}>Back to the menu</a>
+      <a className="guest-button" href={menuLink}>Back to the menu</a>
     </div>
   </main>;
 }

@@ -7,8 +7,6 @@ import StandardMenu from "../../../../components/guest/standard-menu";
 import { isUuid, requireAccount, requireUser } from "../../../../lib/admin/auth";
 import { snapshotToGuestMenu } from "../../../../lib/guest-menu.mjs";
 import { photoBase } from "../../../../lib/supabase/server";
-import "../../../demo/menu.css";
-import "../../../menus/events.css";
 import "../../../../components/guest/guest.css";
 
 export const metadata: Metadata = { title: "Preview" };

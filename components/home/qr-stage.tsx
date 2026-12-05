@@ -1,17 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-
-type Capable = Navigator & { connection?: { saveData?: boolean }; deviceMemory?: number };
-
-/** True when the 3D scene is worth its download: no data saver, no reduced motion, a capable device. */
-function canAfford3d() {
-  const nav = navigator as Capable;
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
-  if (nav.connection?.saveData) return false;
-  if (nav.deviceMemory !== undefined && nav.deviceMemory < 4) return false;
-  if (nav.hardwareConcurrency !== undefined && nav.hardwareConcurrency < 4) return false;
-  return true;
-}
+import { canAfford3d, whenIdle } from "../../lib/can-3d";
 
 /** One SVG path for every dark module, so the code is sharp and scannable before any script runs. */
 export function qrPath(bits: string, size: number) {
@@ -42,7 +31,7 @@ export default function QrStage({ bits, size, href }: { bits: string; size: numb
     if (!canAfford3d()) return;
     let scene: { dispose(): void } | undefined;
     let cancelled = false;
-    const start = () => {
+    const cancelIdle = whenIdle(() => {
       import("./qr-scene").then(({ mountQrScene }) => {
         if (cancelled || !canvas.current || !stage.current) return;
         try {
@@ -50,14 +39,8 @@ export default function QrStage({ bits, size, href }: { bits: string; size: numb
           setLive(true);
         } catch { /* no WebGL: the SVG stays */ }
       }).catch(() => { /* offline or blocked: the SVG stays */ });
-    };
-    const whenIdle = () => {
-      if ("requestIdleCallback" in window) window.requestIdleCallback(start, { timeout: 2500 });
-      else setTimeout(start, 600);
-    };
-    if (document.readyState === "complete") whenIdle();
-    else window.addEventListener("load", whenIdle, { once: true });
-    return () => { cancelled = true; window.removeEventListener("load", whenIdle); scene?.dispose(); };
+    });
+    return () => { cancelled = true; cancelIdle(); scene?.dispose(); };
   }, [bits, size]);
 
   const view = `-3 -3 ${size + 6} ${size + 6}`;

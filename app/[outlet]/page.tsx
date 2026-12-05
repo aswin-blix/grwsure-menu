@@ -46,15 +46,14 @@ async function OutletMenus({ params }: { params: Params }) {
     .filter(menu => (!menu.starts_on || menu.starts_on <= date) && (!menu.ends_on || menu.ends_on >= date))
     .filter(menu => withinHours(menu.shown_from, menu.shown_until, time));
   const logo = photoUrl(outlet.logo_path, photoBase());
-  return <main className="outlet-menus">
-    {outlet.is_demo && <p className="outlet-demo">Sample restaurant · menu demo</p>}
+  return <main className="guest outlet-menus">
+    {outlet.is_demo && <p className="outlet-demo">Sample restaurant. Nothing you enter is saved.</p>}
     {logo && <img className="outlet-logo" src={logo} alt={`${outlet.name} logo`} />}
-    <p className="feedback-eyebrow">Welcome to</p>
     <h1>{outlet.name}</h1>
     {outlet.tagline && <p className="outlet-tagline">{outlet.tagline}</p>}
     {menus.length ? <ul>{menus.map(menu => <li key={menu.slug}>
-      <a href={`/${outlet.slug}/${menu.slug}/`}><strong>{menu.title}</strong>{menu.subtitle && <span>{menu.subtitle}</span>}<span aria-hidden="true" className="outlet-arrow">→</span></a>
+      <a href={`/${outlet.slug}/${menu.slug}/`}><strong>{menu.title}</strong>{menu.subtitle && <span>{menu.subtitle}</span>}<span aria-hidden="true" className="outlet-arrow">›</span></a>
     </li>)}</ul> : <p>The menu will be available here soon.</p>}
-    <footer>Powered by GRWSURE · No app needed</footer>
+    <footer>Powered by GRWSURE. No app needed.</footer>
   </main>;
 }

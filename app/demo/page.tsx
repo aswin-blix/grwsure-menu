@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import StandardMenu from "../../components/guest/standard-menu";
 import { legacyStandardMenu } from "../../lib/legacy-menus.mjs";
-import "./menu.css";
 import "../../components/guest/guest.css";
 export const metadata: Metadata={
  title:"Kaveri Kitchen | Scan-to-menu demo",
