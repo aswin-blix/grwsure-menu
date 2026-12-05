@@ -454,7 +454,7 @@ isOneToOne: false
                            },
 "outlet_features":
 { Args: { "p_slug": string }; Returns: {
-              "feedback": boolean,"guest_list": boolean,"online": boolean,"ordering": boolean
+              "feedback": boolean,"guest_list": boolean,"online": boolean,"ordering": boolean,"ordering_paused": boolean
             }[]
                            },
 "place_order":

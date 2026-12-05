@@ -11,7 +11,7 @@ import { placeOrder } from "../../lib/order-action";
 
 type Recent = { token: string; number: number; outlet: string; at: number };
 type Order = {
-  enabled: boolean; canOrder: boolean; demo: boolean; currency: string;
+  enabled: boolean; paused: boolean; canOrder: boolean; demo: boolean; currency: string;
   basket: Basket; change: (key: string, quantity: number) => void; clear: () => void;
   table: string | null; outlet: string; menu: string; dishes: GuestDish[];
 };
@@ -70,7 +70,7 @@ export function OrderProvider({ menu, children }: { menu: GuestMenu; children: R
 
   const dishes = useMemo(() => menu.categories.flatMap(c => c.dishes), [menu]);
   const value: Order = {
-    enabled, demo, currency: menu.currency, basket, table, outlet, menu: menu.slug, dishes,
+    enabled, paused: menu.ordering.paused, demo, currency: menu.currency, basket, table, outlet, menu: menu.slug, dishes,
     // The demo restaurant lets anyone try it; a real one needs the table's QR code.
     canOrder: enabled && loaded && (demo || table !== null),
     change: (key, quantity) => setBasket(b => setQuantity(b, key, quantity)),
@@ -113,6 +113,15 @@ export function DishOrderButtons({ dish }: { dish: GuestDish }) {
   </div>;
 }
 
+/** At the top of the menu while the restaurant has paused ordering from the table. */
+export function OrderPausedNotice() {
+  const order = useOrder();
+  if (!order.paused) return null;
+  return <p className="order-hint order-hint-paused" role="status">
+    <strong>Ordering from the table is paused right now.</strong> Please order with our staff.
+  </p>;
+}
+
 /** Shown on a real restaurant's menu opened without a table code. */
 export function OrderHint() {
   const order = useOrder();
@@ -133,14 +142,16 @@ export function OrderBar() {
   const [demoDone, setDemoDone] = useState(false);
   const [recent, setRecent] = useState<Recent | null>(null);
   const [pending, startTransition] = useTransition();
-  useEffect(() => { if (order.enabled) setRecent(recentOrders(order.outlet).at(-1) ?? null); }, [order.enabled, order.outlet]);
+  const shown = order.enabled || order.paused;
+  useEffect(() => { if (shown) setRecent(recentOrders(order.outlet).at(-1) ?? null); }, [shown, order.outlet]);
 
-  const lines = basketLines(order.basket, order.dishes);
+  // While paused, the basket waits in the tab; only the link to an earlier order shows.
+  const lines = order.enabled ? basketLines(order.basket, order.dishes) : [];
   const count = basketCount(lines);
   const total = basketTotal(lines);
   const price = (amount: number) => formatPrice(amount, order.currency);
 
-  if (!order.enabled) return null;
+  if (!shown) return null;
   if (count === 0 && !demoDone) {
     if (!recent) return null;
     return <><div className="order-bar-space" />

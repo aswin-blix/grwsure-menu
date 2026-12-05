@@ -6,7 +6,7 @@ import DishIcon from "../dish-icon";
 import DishImage from "../dish-image";
 import FeedbackForm from "./feedback-form";
 import { DishTags, LanguagePicker, useMenuLanguage } from "./language";
-import { DishOrderButtons, OrderBar, OrderHint, OrderProvider } from "./order";
+import { DishOrderButtons, OrderBar, OrderHint, OrderPausedNotice, OrderProvider } from "./order";
 
 /** Owner text in the guest's language, marked with lang for screen readers, or the English original. */
 function T({item,field,language}:{item:unknown;field:string;language:LanguageCode|null}){
@@ -59,6 +59,7 @@ export default function StandardMenu({menu}:{menu:GuestMenu}){
  {(menu.subtitle||menu.intro)&&<p className="restaurant-tagline"><T item={menu} field="subtitle" language={language}/>{menu.subtitle&&menu.intro&&<br/>}<T item={menu} field="intro" language={language}/></p>}
  <div className="restaurant-meta">{demo&&<span>Indian favourites</span>}{hasVeg&&hasNonVeg&&<span>Veg & non-veg</span>}{hasVeg&&!hasNonVeg&&<span>Vegetarian</span>}<span>No app needed</span></div>
  <LanguagePicker available={menu.languages} language={language} onChange={setLanguage}/>
+ <OrderPausedNotice/>
  {demo&&<p className="sample-disclaimer">This is a sample menu, not a live restaurant. Dishes, prices, offers and ratings are illustrative.</p>}
  </section>
  {specials.length>0&&<section className="specials-section" aria-labelledby="specials-heading">

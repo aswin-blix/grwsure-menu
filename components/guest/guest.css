@@ -76,6 +76,8 @@
 .order-stepper output{min-width:22px;text-align:center;font-weight:700;font-size:14px}
 .order-stepper button:focus-visible,.order-add-button:focus-visible,.order-bar:focus-visible,.order-primary:focus-visible,.order-secondary:focus-visible,.order-close:focus-visible{outline:3px solid #a4530c;outline-offset:2px}
 .order-hint{font-size:13px;color:#4e6557;background:#eef2e6;border-radius:8px;padding:10px 14px;margin:0 0 18px}
+.order-hint-paused{color:#6b4a12;background:#fbf0d9;border-left:3px solid #c98a1b;max-width:420px;margin:18px auto 0;text-align:left}
+.order-hint-paused strong{display:block;font-weight:600}
 .order-bar-space{height:84px}
 .order-bar{position:fixed;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:40;width:min(560px,calc(100% - 24px));min-height:56px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 20px;border:0;border-radius:30px;background:#204f3e;color:#fff;font-size:15px;box-shadow:0 10px 30px #112e5340;cursor:pointer;text-decoration:none}
 .order-bar strong{font-weight:700}

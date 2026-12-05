@@ -125,6 +125,10 @@ reset role;
 -- A paused venue takes no orders.
 update public.outlets set ordering_paused = true where slug = 'outlet-a';
 select t.ok((select not ordering from public.outlet_features('outlet-a')), 'paused venue does not offer ordering');
+select t.ok((select ordering_paused from public.outlet_features('outlet-a')), 'guests are told the venue has paused ordering');
+update public.outlets set ordering_paused = true where slug = 'outlet-b';
+select t.ok((select not ordering_paused from public.outlet_features('outlet-b')), 'a plan without ordering never shows the paused notice');
+update public.outlets set ordering_paused = false where slug = 'outlet-b';
 set role service_role;
 select t.raises($$select t.place('[{"dish_id":"a0000000-0000-0000-0000-0000000000e2","option":"Half","quantity":1}]', hash => 'guest-hash-0000000009')$$, '42501', 'paused venue refuses orders');
 reset role;
@@ -135,6 +139,9 @@ update public.accounts set status = 'cancelled' where id = 'a0000000-0000-0000-0
 set role service_role;
 select t.raises($$select t.place('[{"dish_id":"a0000000-0000-0000-0000-0000000000e2","option":"Half","quantity":1}]', hash => 'guest-hash-0000000010')$$, '42501', 'offline account refuses orders');
 reset role;
+update public.outlets set ordering_paused = true where slug = 'outlet-a';
+select t.ok((select not ordering and not ordering_paused from public.outlet_features('outlet-a')), 'an offline account shows no paused notice');
+update public.outlets set ordering_paused = false where slug = 'outlet-a';
 update public.accounts set status = 'active' where id = 'a0000000-0000-0000-0000-00000000000a';
 
 -- ---- Guests: only the order status link, nothing else ------------------------------

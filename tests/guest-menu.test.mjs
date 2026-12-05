@@ -64,6 +64,20 @@ test("a published snapshot becomes the guest menu, with sold-out, ratings and pl
  assert.deepEqual(menu.links,{home:null,menus:"/test-bistro/",presentation:null});
 });
 
+test("ordering is on, paused (guests see a notice) or off; event menus never take orders",()=>{
+ const base={feedback:false,guest_list:false};
+ const on=snapshotToGuestMenu({outlet,snapshot,features:{...base,ordering:true,ordering_paused:false}});
+ assert.deepEqual(on.ordering,{enabled:true,paused:false});
+ const paused=snapshotToGuestMenu({outlet,snapshot,features:{...base,ordering:false,ordering_paused:true}});
+ assert.deepEqual(paused.ordering,{enabled:false,paused:true});
+ for(const features of [{...base,ordering:false,ordering_paused:false},{...base,ordering:false},undefined]){
+  assert.deepEqual(snapshotToGuestMenu({outlet,snapshot,features}).ordering,{enabled:false,paused:false});
+ }
+ const event={...snapshot,menu:{...snapshot.menu,kind:"event"}};
+ assert.deepEqual(snapshotToGuestMenu({outlet,snapshot:event,features:{...base,ordering:false,ordering_paused:true}}).ordering,{enabled:false,paused:false});
+ for(const legacy of [legacyStandardMenu(),legacyEventMenu(eventMenus[0].slug)])assert.deepEqual(legacy.ordering,{enabled:false,paused:false});
+});
+
 test("broken or unexpected snapshot data never breaks the page",()=>{
  for(const bad of [null,{},{menu:null,categories:"x"},{menu:{theme:"neon",kind:"weird",settings:"x"},categories:[null,{id:"c",name:"C",dishes:[null]}]}]){
   const menu=snapshotToGuestMenu({outlet,snapshot:bad});

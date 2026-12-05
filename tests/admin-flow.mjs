@@ -525,16 +525,26 @@ try {
   await expect(guestPage.locator(".order-bar-recent")).toContainText("Your order 1");
   await guestPage.close();
 
-  // Pausing stops new orders; guests can still read the menu.
+  // Pausing stops new orders and tells guests why; they can still read the menu and
+  // follow their earlier order.
   page.once("dialog", d => d.accept());
   await page.getByRole("button", { name: "Pause orders" }).click();
   await expect(page.getByText("Paused", { exact: true })).toBeVisible();
   guestPage = await guest(`/${SLUG}/menu/?t=${code}`);
   await expect(guestPage.locator(".restaurant-dish").first()).toBeVisible();
   await expect(guestPage.locator(".order-add-button")).toHaveCount(0);
+  await expect(guestPage.getByRole("status").filter({ hasText: "Ordering from the table is paused right now." })).toBeVisible();
+  await expect(guestPage.locator(".order-hint-paused")).toContainText("Please order with our staff.");
+  await expect(guestPage.getByText("To order, scan the QR code on your table.")).toHaveCount(0);
+  await expect(guestPage.locator(".order-bar-recent")).toContainText("Your order 1");
+  await guestPage.screenshot({ path: "test-results/guest-ordering-paused.png" });
   await guestPage.close();
   await page.getByRole("button", { name: "Start taking orders" }).click();
   await expect(page.getByText("Taking orders", { exact: true })).toBeVisible();
+  guestPage = await guest(`/${SLUG}/menu/?t=${code}`);
+  await expect(guestPage.locator(".order-add-button").first()).toBeVisible();
+  await expect(guestPage.locator(".order-hint-paused")).toHaveCount(0);
+  await guestPage.close();
   sql(`update public.qr_links set label = '${firstLabel}' where account_id = '${accountId}'`);
 
   // ---- Staff invites a new person; the email link sets a password -----------------------
