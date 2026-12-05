@@ -2,7 +2,7 @@
 
 How the site goes live on Vercel with a production Supabase database. Decided on 5 December 2026: test on a Vercel preview of the `multi-restaurant` branch first, then merge to main. Use the Vercel address (grwsure-menu.vercel.app) until a real domain is chosen, use Supabase's built-in email for now (the sending domain will be decided later), and include the Kaveri Kitchen demo restaurant.
 
-## Progress (updated 5 December 2026, end of day)
+## Progress (updated 5 December 2026: live)
 
 | Step | State |
 |---|---|
@@ -14,7 +14,7 @@ How the site goes live on Vercel with a production Supabase database. Decided on
 | 5. Preview | Working. Rebuilt from commit 9305b18 (a Redeploy from the dashboard had not happened). Checked with the bypass secret: presentation, `/kaveri-kitchen/` and all four menus load; `/q/kkmenu/`, `/q/kkxmas/`, `/q/kkindian/` and `/q/kkdiwali/` redirect to their menus; an unknown QR code gives 404; `/admin/login/` shows the sign-in form and `/admin/` redirects there. Delete the bypass secret in Vercel when testing is finished. |
 | 6. First staff login | Done on 5 December 2026: one staff login on production (checked with a read-only query). Its first password was weak; change it at `/admin/password/` if not done yet. |
 | 7. Check the preview | In progress. Done: a downloaded QR code scanned on a phone opens its menu (after fixing the Preview `SITE_URL`, which lacked `.vercel.app`); the demo order flow works on the preview and stores nothing. Still to do by the owner: a real order from a phone (see "Testing a real order" in step 7) and the rest of the step 7 list. |
-| 8. Go live | Not started. Needs the owner's go-ahead. |
+| 8. Go live | Done on 5 December 2026 with the owner's go-ahead (before the real-order phone test): main fast-forwarded to `multi-restaurant` (7f3a0b8) and pushed; Vercel's production build succeeded. Checked on https://grwsure-menu.vercel.app without a bypass: presentation, /demo/, /menus/christmas/, all four Kaveri Kitchen menus, /admin/login/ (and /admin/ redirecting to it), the four demo QR codes redirecting, unknown QR and order links not found, and a demo order in a browser (nothing stored). Still to do: change the Supabase Site URL to `https://grwsure-menu.vercel.app`, delete the Vercel bypass secret, and the real-order phone test, now on the live address. |
 | Ordering | Applied to production on 5 December 2026 (the owner ran `npx supabase db push --remote`; `migration list --remote` then showed all 6 migrations, and a read-only query found the empty orders table and the pause column). Merged into `multi-restaurant` and pushed afterwards. To test: label a QR code "Table 1", scan it, order, and accept it from the Orders tab. |
 | New migration | Done on 5 December 2026. `20261206000000_menu_tools.sql` (sizes, food labels, translations, menu hours, copy menu, logo, price note, billing fields, offline accounts) applied with `npx supabase db push --remote`; `migration list --remote` then showed all 5 migrations on production. The branch was pushed afterwards so Vercel rebuilds the preview. |
 
