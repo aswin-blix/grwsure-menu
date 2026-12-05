@@ -15,6 +15,7 @@ async function AccountHeader({ params }: { params: Params }) {
   const { user, account } = await requireAccount(accountId);
   const tabs = [
     { path: "", label: "Menus" },
+    ...(planAllows(account, "ordering") || user.isStaff ? [{ path: "orders/", label: "Orders" }] : []),
     { path: "qr/", label: "QR codes" },
     ...(planAllows(account, "feedback") || user.isStaff ? [{ path: "feedback/", label: "Feedback" }] : []),
     ...(planAllows(account, "guest_list") || user.isStaff ? [{ path: "guests/", label: "Guest list" }] : []),

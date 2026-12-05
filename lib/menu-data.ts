@@ -22,8 +22,8 @@ export type Outlet = {
   id: string; account_id: string; slug: string; name: string; tagline: string; currency: string;
   timezone: string; is_demo: boolean; google_review_url: string | null;
   logo_path: string | null; price_note: string;
-  /** online is false for a cancelled customer: guests see "menu not available". */
-  features: { feedback: boolean; guest_list: boolean; online: boolean };
+  /** online is false for a cancelled customer: guests see "menu not available". ordering: guests can order now. */
+  features: { feedback: boolean; guest_list: boolean; online: boolean; ordering: boolean };
 };
 
 export async function getOutlet(slug: string): Promise<Outlet | null> {
@@ -39,7 +39,7 @@ export async function getOutlet(slug: string): Promise<Outlet | null> {
   if (!data) return null;
   const features = await db.rpc("outlet_features", { p_slug: slug });
   if (features.error) fail("restaurant features", features.error);
-  return { ...data, features: features.data?.[0] ?? { feedback: false, guest_list: false, online: false } };
+  return { ...data, features: features.data?.[0] ?? { feedback: false, guest_list: false, online: false, ordering: false } };
 }
 
 export type MenuSummary = {

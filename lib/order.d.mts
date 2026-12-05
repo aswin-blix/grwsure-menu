@@ -1,0 +1,18 @@
+export type OrderStatus = "new" | "accepted" | "served" | "cancelled";
+export type Basket = Record<string, number>;
+export type OrderVariant = {key:string;dishId:string;option:string|null;price:number};
+export type BasketLine = OrderVariant & {name:string;quantity:number;lineTotal:number};
+type OrderableDish = {id:string;name:string;price:number|null;options?:{label:string;price:number}[];soldOut?:boolean};
+export const MAX_QUANTITY: number;
+export const MAX_LINES: number;
+export const ORDER_STATUS: Record<OrderStatus,{guest:string;detail:string;staff:string}>;
+export const ORDER_STEPS: OrderStatus[];
+export function isFinished(status:string):boolean;
+export function variantKey(dishId:string,option:string|null):string;
+export function orderableVariants(dish:OrderableDish|null|undefined):OrderVariant[];
+export function setQuantity(basket:Basket,key:string,quantity:number):Basket;
+export function basketLines(basket:Basket|null|undefined,dishes:OrderableDish[]):BasketLine[];
+export function basketTotal(lines:BasketLine[]):number;
+export function basketCount(lines:BasketLine[]):number;
+export function toOrderItems(lines:BasketLine[]):{dish_id:string;option:string|null;quantity:number}[];
+export function cleanBasket(value:unknown):Basket;

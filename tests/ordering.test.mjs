@@ -1,0 +1,61 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {ORDER_STATUS, ORDER_STEPS, basketCount, basketLines, basketTotal, cleanBasket, isFinished, orderableVariants, setQuantity, toOrderItems, variantKey} from "../lib/order.mjs";
+
+const dosa = {id: "d1", name: "Dosa", price: 80, options: []};
+const biryani = {id: "d2", name: "Biryani", price: null, options: [{label: "Half", price: 180}, {label: "Full", price: 320}]};
+const pickle = {id: "d3", name: "Pickle", price: null, options: []};
+const vada = {id: "d4", name: "Vada", price: 40, options: [], soldOut: true};
+const dishes = [dosa, biryani, pickle, vada];
+
+test("a dish is ordered at its price, or per size; sold-out and unpriced dishes cannot be ordered", () => {
+  assert.deepEqual(orderableVariants(dosa), [{key: "d1", dishId: "d1", option: null, price: 80}]);
+  assert.deepEqual(orderableVariants(biryani).map(v => [v.key, v.price]), [["d2|Half", 180], ["d2|Full", 320]]);
+  assert.deepEqual(orderableVariants(pickle), []);
+  assert.deepEqual(orderableVariants(vada), []);
+  assert.deepEqual(orderableVariants(null), []);
+  assert.deepEqual(orderableVariants({id: "x", price: 0, options: []}).map(v => v.price), [0], "a free dish can be ordered");
+});
+
+test("quantities stay between 0 and 20; 0 removes the line and the basket is copied", () => {
+  const empty = {};
+  const one = setQuantity(empty, "d1", 1);
+  assert.deepEqual(empty, {}, "the original basket is unchanged");
+  assert.deepEqual(one, {d1: 1});
+  assert.deepEqual(setQuantity(one, "d1", 25), {d1: 20});
+  assert.deepEqual(setQuantity(one, "d1", 0), {});
+  assert.deepEqual(setQuantity(one, "d1", -3), {});
+  assert.deepEqual(setQuantity(one, "d1", "abc"), {});
+  assert.deepEqual(setQuantity(one, "d1", 2.7), {d1: 2});
+});
+
+test("basket lines use menu prices, total correctly and drop what can no longer be ordered", () => {
+  const basket = {d1: 2, [variantKey("d2", "Full")]: 1, "d2|Large": 1, d3: 1, d4: 3, gone: 1};
+  const lines = basketLines(basket, dishes);
+  assert.deepEqual(lines.map(l => [l.name, l.option, l.quantity, l.lineTotal]), [["Dosa", null, 2, 160], ["Biryani", "Full", 1, 320]]);
+  assert.equal(basketTotal(lines), 480);
+  assert.equal(basketCount(lines), 3);
+  assert.deepEqual(toOrderItems(lines), [{dish_id: "d1", option: null, quantity: 2}, {dish_id: "d2", option: "Full", quantity: 1}]);
+  assert.deepEqual(basketLines({d1: 0}, dishes), [], "zero quantities are dropped");
+  assert.deepEqual(basketLines(null, dishes), []);
+  assert.equal(basketLines({d1: 99}, dishes)[0].quantity, 20);
+});
+
+test("a stored basket is cleaned before use", () => {
+  assert.deepEqual(cleanBasket({d1: 2, d2: "3", d3: 0, d4: -1, d5: "x", d6: 50}), {d1: 2, d2: 3, d6: 20});
+  assert.deepEqual(cleanBasket([1, 2]), {});
+  assert.deepEqual(cleanBasket("d1"), {});
+  assert.deepEqual(cleanBasket(null), {});
+  assert.equal(Object.keys(cleanBasket(Object.fromEntries(Array.from({length: 40}, (_, i) => [`d${i}`, 1])))).length, 30);
+});
+
+test("every status has guest and staff wording; served and cancelled are final", () => {
+  for (const status of ["new", "accepted", "served", "cancelled"]) {
+    assert.ok(ORDER_STATUS[status].guest && ORDER_STATUS[status].detail && ORDER_STATUS[status].staff, status);
+  }
+  assert.deepEqual(ORDER_STEPS, ["new", "accepted", "served"]);
+  assert.equal(isFinished("served"), true);
+  assert.equal(isFinished("cancelled"), true);
+  assert.equal(isFinished("new"), false);
+  assert.equal(isFinished("accepted"), false);
+});

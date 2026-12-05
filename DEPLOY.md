@@ -15,6 +15,7 @@ How the site goes live on Vercel with a production Supabase database. Decided on
 | 6. First staff login | Done on 5 December 2026: one staff login on production (checked with a read-only query). Its first password was weak; change it at `/admin/password/` if not done yet. |
 | 7. Check the preview | In progress. A downloaded QR code scanned on a phone opens its menu, after fixing the Preview `SITE_URL` (it lacked `.vercel.app`) and rebuilding from commit bc05d9d. Rest of the step 7 list still to check. |
 | 8. Go live | Not started. Needs the owner's go-ahead. |
+| Ordering branch | Built 5 December 2026 on branch `ordering` (not pushed). Adds migration `20261207000000_ordering.sql`. Before it reaches the preview or production: run `npx supabase db push --remote --dry-run` (must list only this migration), then `npx supabase db push --remote`, then push the branch. |
 | New migration | Done on 5 December 2026. `20261206000000_menu_tools.sql` (sizes, food labels, translations, menu hours, copy menu, logo, price note, billing fields, offline accounts) applied with `npx supabase db push --remote`; `migration list --remote` then showed all 5 migrations on production. The branch was pushed afterwards so Vercel rebuilds the preview. |
 
 Keys and passwords never go in chat, commits or screenshots. Keep them in your password manager, the Vercel and Supabase dashboards, and the untracked file `.env.supabase-production`.

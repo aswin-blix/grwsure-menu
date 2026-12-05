@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/content.test.mjs tests/qr.test.mjs tests/event-menus.test.mjs tests/menu-content.test.mjs tests/guest-menu.test.mjs tests/admin-fields.test.mjs",
+    "test": "node --test tests/content.test.mjs tests/qr.test.mjs tests/event-menus.test.mjs tests/menu-content.test.mjs tests/guest-menu.test.mjs tests/admin-fields.test.mjs tests/ordering.test.mjs",
     "test:e2e": "playwright test",
     "test:db": "node tests/db/run.mjs",
     "db:types": "supabase gen types typescript --schema public > lib/supabase/database.types.ts",

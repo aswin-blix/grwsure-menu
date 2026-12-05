@@ -255,16 +255,74 @@ isOneToOne: false
       referencedColumns: ["id","account_id"]
     }
                   ]
-                },"outlets": {
+                },"order_items": {
                   Row: {
-                    "account_id": string,"created_at": string,"currency": string,"deleted_at": string | null,"google_review_url": string | null,"id": string,"is_demo": boolean,"logo_path": string | null,"name": string,"price_note": string,"slug": string,"tagline": string,"timezone": string,"updated_at": string
+                    "account_id": string,"dish_id": string | null,"name": string,"option_label": string,"order_id": string,"position": number,"quantity": number,"unit_price": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "account_id": string,"created_at"?: string,"currency"?: string,"deleted_at"?: string | null,"google_review_url"?: string | null,"id"?: string,"is_demo"?: boolean,"logo_path"?: string | null,"name": string,"price_note"?: string,"slug": string,"tagline"?: string,"timezone"?: string,"updated_at"?: string
+                    "account_id": string,"dish_id"?: string | null,"name": string,"option_label"?: string,"order_id": string,"position": number,"quantity": number,"unit_price": number
                   }
                   Update: {
-                    "account_id"?: string,"created_at"?: string,"currency"?: string,"deleted_at"?: string | null,"google_review_url"?: string | null,"id"?: string,"is_demo"?: boolean,"logo_path"?: string | null,"name"?: string,"price_note"?: string,"slug"?: string,"tagline"?: string,"timezone"?: string,"updated_at"?: string
+                    "account_id"?: string,"dish_id"?: string | null,"name"?: string,"option_label"?: string,"order_id"?: string,"position"?: number,"quantity"?: number,"unit_price"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "order_items_dish_id_account_id_fkey"
+      columns: ["dish_id","account_id"]
+isOneToOne: false
+      referencedRelation: "dishes"
+      referencedColumns: ["id","account_id"]
+    },{
+      foreignKeyName: "order_items_order_id_account_id_fkey"
+      columns: ["order_id","account_id"]
+isOneToOne: false
+      referencedRelation: "orders"
+      referencedColumns: ["id","account_id"]
+    }
+                  ]
+                },"orders": {
+                  Row: {
+                    "account_id": string,"client_hash": string,"created_at": string,"guest_name": string,"id": string,"menu_id": string | null,"note": string,"number": number,"outlet_id": string,"qr_link_id": string | null,"status": string,"status_token": string,"table_label": string,"total": number,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "account_id": string,"client_hash": string,"created_at"?: string,"guest_name"?: string,"id"?: string,"menu_id"?: string | null,"note"?: string,"number": number,"outlet_id": string,"qr_link_id"?: string | null,"status"?: string,"status_token"?: string,"table_label"?: string,"total": number,"updated_at"?: string
+                  }
+                  Update: {
+                    "account_id"?: string,"client_hash"?: string,"created_at"?: string,"guest_name"?: string,"id"?: string,"menu_id"?: string | null,"note"?: string,"number"?: number,"outlet_id"?: string,"qr_link_id"?: string | null,"status"?: string,"status_token"?: string,"table_label"?: string,"total"?: number,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "orders_menu_id_account_id_fkey"
+      columns: ["menu_id","account_id"]
+isOneToOne: false
+      referencedRelation: "menus"
+      referencedColumns: ["id","account_id"]
+    },{
+      foreignKeyName: "orders_outlet_id_account_id_fkey"
+      columns: ["outlet_id","account_id"]
+isOneToOne: false
+      referencedRelation: "outlets"
+      referencedColumns: ["id","account_id"]
+    },{
+      foreignKeyName: "orders_qr_link_id_account_id_fkey"
+      columns: ["qr_link_id","account_id"]
+isOneToOne: false
+      referencedRelation: "qr_links"
+      referencedColumns: ["id","account_id"]
+    }
+                  ]
+                },"outlets": {
+                  Row: {
+                    "account_id": string,"created_at": string,"currency": string,"deleted_at": string | null,"google_review_url": string | null,"id": string,"is_demo": boolean,"logo_path": string | null,"name": string,"ordering_paused": boolean,"price_note": string,"slug": string,"tagline": string,"timezone": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "account_id": string,"created_at"?: string,"currency"?: string,"deleted_at"?: string | null,"google_review_url"?: string | null,"id"?: string,"is_demo"?: boolean,"logo_path"?: string | null,"name": string,"ordering_paused"?: boolean,"price_note"?: string,"slug": string,"tagline"?: string,"timezone"?: string,"updated_at"?: string
+                  }
+                  Update: {
+                    "account_id"?: string,"created_at"?: string,"currency"?: string,"deleted_at"?: string | null,"google_review_url"?: string | null,"id"?: string,"is_demo"?: boolean,"logo_path"?: string | null,"name"?: string,"ordering_paused"?: boolean,"price_note"?: string,"slug"?: string,"tagline"?: string,"timezone"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -277,14 +335,14 @@ isOneToOne: false
                   ]
                 },"plans": {
                   Row: {
-                    "allows_feedback": boolean,"allows_guest_list": boolean,"allows_monthly_report": boolean,"annual_months_charged": number,"code": string,"created_at": string,"currency": string,"description": string,"excluded": NonNullable<Json>,"features": NonNullable<Json>,"id": string,"is_active": boolean,"is_featured": boolean,"is_placeholder": boolean,"max_outlets": number | null,"monthly_price": number,"name": string,"setup_fee": number,"sort_order": number,"team_changes_per_month": number,"updated_at": string,"whatsapp_broadcasts_per_month": number,"whatsapp_messages_per_month": number
+                    "allows_feedback": boolean,"allows_guest_list": boolean,"allows_monthly_report": boolean,"allows_ordering": boolean,"annual_months_charged": number,"code": string,"created_at": string,"currency": string,"description": string,"excluded": NonNullable<Json>,"features": NonNullable<Json>,"id": string,"is_active": boolean,"is_featured": boolean,"is_placeholder": boolean,"max_outlets": number | null,"monthly_price": number,"name": string,"setup_fee": number,"sort_order": number,"team_changes_per_month": number,"updated_at": string,"whatsapp_broadcasts_per_month": number,"whatsapp_messages_per_month": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "allows_feedback"?: boolean,"allows_guest_list"?: boolean,"allows_monthly_report"?: boolean,"annual_months_charged"?: number,"code": string,"created_at"?: string,"currency"?: string,"description"?: string,"excluded"?: NonNullable<Json>,"features"?: NonNullable<Json>,"id"?: string,"is_active"?: boolean,"is_featured"?: boolean,"is_placeholder"?: boolean,"max_outlets"?: number | null,"monthly_price": number,"name": string,"setup_fee"?: number,"sort_order"?: number,"team_changes_per_month"?: number,"updated_at"?: string,"whatsapp_broadcasts_per_month"?: number,"whatsapp_messages_per_month"?: number
+                    "allows_feedback"?: boolean,"allows_guest_list"?: boolean,"allows_monthly_report"?: boolean,"allows_ordering"?: boolean,"annual_months_charged"?: number,"code": string,"created_at"?: string,"currency"?: string,"description"?: string,"excluded"?: NonNullable<Json>,"features"?: NonNullable<Json>,"id"?: string,"is_active"?: boolean,"is_featured"?: boolean,"is_placeholder"?: boolean,"max_outlets"?: number | null,"monthly_price": number,"name": string,"setup_fee"?: number,"sort_order"?: number,"team_changes_per_month"?: number,"updated_at"?: string,"whatsapp_broadcasts_per_month"?: number,"whatsapp_messages_per_month"?: number
                   }
                   Update: {
-                    "allows_feedback"?: boolean,"allows_guest_list"?: boolean,"allows_monthly_report"?: boolean,"annual_months_charged"?: number,"code"?: string,"created_at"?: string,"currency"?: string,"description"?: string,"excluded"?: NonNullable<Json>,"features"?: NonNullable<Json>,"id"?: string,"is_active"?: boolean,"is_featured"?: boolean,"is_placeholder"?: boolean,"max_outlets"?: number | null,"monthly_price"?: number,"name"?: string,"setup_fee"?: number,"sort_order"?: number,"team_changes_per_month"?: number,"updated_at"?: string,"whatsapp_broadcasts_per_month"?: number,"whatsapp_messages_per_month"?: number
+                    "allows_feedback"?: boolean,"allows_guest_list"?: boolean,"allows_monthly_report"?: boolean,"allows_ordering"?: boolean,"annual_months_charged"?: number,"code"?: string,"created_at"?: string,"currency"?: string,"description"?: string,"excluded"?: NonNullable<Json>,"features"?: NonNullable<Json>,"id"?: string,"is_active"?: boolean,"is_featured"?: boolean,"is_placeholder"?: boolean,"max_outlets"?: number | null,"monthly_price"?: number,"name"?: string,"setup_fee"?: number,"sort_order"?: number,"team_changes_per_month"?: number,"updated_at"?: string,"whatsapp_broadcasts_per_month"?: number,"whatsapp_messages_per_month"?: number
                   }
                   Relationships: [
                     
@@ -391,10 +449,16 @@ isOneToOne: false
 "opt_out":
 { Args: { "p_token": string }; Returns: boolean
                            },
+"order_status":
+{ Args: { "p_token": string }; Returns: Json
+                           },
 "outlet_features":
 { Args: { "p_slug": string }; Returns: {
-              "feedback": boolean,"guest_list": boolean,"online": boolean
+              "feedback": boolean,"guest_list": boolean,"online": boolean,"ordering": boolean
             }[]
+                           },
+"place_order":
+{ Args: { "p_client_hash": string,"p_guest_name": string,"p_items": Json,"p_menu_slug": string,"p_note": string,"p_outlet_slug": string,"p_qr_code": string }; Returns: Json
                            },
 "publish_menu":
 { Args: { "p_menu": string }; Returns: string

@@ -1,7 +1,6 @@
 "use server";
-import { createHmac } from "node:crypto";
 import { revalidateTag } from "next/cache";
-import { headers } from "next/headers";
+import { clientHash } from "./client-hash";
 import { consentText, normalisePhone } from "./guest-menu.mjs";
 import { tags } from "./menu-data";
 import { serviceClient } from "./supabase/server";
@@ -21,14 +20,6 @@ const messages: Record<string, string> = {
   "P0002": "We couldn't find this restaurant.",
   "23514": "Please check the phone number.",
 };
-
-async function clientHash(): Promise<string> {
-  const secret = process.env.FEEDBACK_HASH_SECRET;
-  if (!secret || secret.length < 32) throw new Error("FEEDBACK_HASH_SECRET must be set to at least 32 characters. See .env.example.");
-  const h = await headers();
-  const address = h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip") || "unknown";
-  return createHmac("sha256", secret).update(address).digest("hex");
-}
 
 export async function submitFeedback(input: FeedbackInput): Promise<FeedbackResult> {
   const rating = Number(input.rating);

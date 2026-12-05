@@ -468,6 +468,75 @@ try {
   await expect(guestPage.getByRole("heading", { name: /Thank you for visiting/ })).toBeVisible();
   await guestPage.close();
 
+  // ---- Ordering from the table: guest orders, the restaurant accepts and serves -----------
+  const firstLabel = sql(`select label from public.qr_links where account_id = '${accountId}'`);
+  sql(`update public.qr_links set label = 'Table 7' where account_id = '${accountId}'`);
+  sql(`delete from public.sold_out where account_id = '${accountId}'`);
+  // Without a table code a real restaurant's menu explains how to order and offers no buttons.
+  guestPage = await guest(`/${SLUG}/menu/`);
+  await expect(guestPage.getByText("To order, scan the QR code on your table.")).toBeVisible();
+  await expect(guestPage.locator(".order-add-button")).toHaveCount(0);
+  await guestPage.close();
+  guestPage = await guest(`/${SLUG}/menu/?t=${code}`);
+  const vegCard = guestPage.locator(".restaurant-dish").filter({ hasText: "Veg Biryani" });
+  await vegCard.getByRole("button", { name: "Add Veg Biryani" }).click();
+  await vegCard.getByRole("button", { name: "One more Veg Biryani" }).click();
+  const biryaniCard = guestPage.locator(".restaurant-dish").filter({ has: guestPage.getByRole("heading", { name: "Chicken Biryani", exact: true }) });
+  await biryaniCard.getByRole("button", { name: "Add Chicken Biryani (Full)" }).click();
+  await expect(guestPage.locator(".order-bar")).toContainText("3 items · ₹620");
+  await fits("Guest menu with an order");
+  // The basket survives a reload in the same tab, without the table code in the address.
+  await guestPage.goto(`/${SLUG}/menu/`);
+  await expect(guestPage.locator(".order-bar")).toContainText("3 items · ₹620");
+  // Someone marks a dish sold out while the guest decides: the order is refused, nothing saved.
+  await guestPage.locator(".order-bar").click();
+  const sheet = guestPage.getByRole("dialog", { name: "Your order" });
+  await sheet.getByLabel(/Your name/).fill("Asha");
+  await sheet.getByLabel(/Anything the kitchen/).fill("Less spicy please");
+  sql(`insert into public.sold_out (dish_id, account_id) select id, account_id from public.dishes where account_id = '${accountId}' and name = 'Veg Biryani' and deleted_at is null`);
+  await sheet.getByRole("button", { name: /Place order · ₹620/ }).click();
+  await expect(sheet.getByRole("alert")).toContainText("Veg Biryani is sold out");
+  assert.equal(sql(`select count(*) from public.orders where account_id = '${accountId}'`), "0");
+  sql(`delete from public.sold_out where account_id = '${accountId}'`);
+  await sheet.getByRole("button", { name: /Place order/ }).click();
+  await expect(guestPage).toHaveURL(/\/order\/[0-9a-f-]{36}\/$/);
+  await expect(guestPage.getByRole("heading", { name: "Order 1" })).toBeVisible();
+  await expect(guestPage.getByText("Table 7")).toBeVisible();
+  await expect(guestPage.getByRole("status")).toContainText("Sent to the restaurant");
+  await expect(guestPage.locator(".order-items")).toContainText("1 × Chicken Biryani (Full)");
+  await fits("Order status");
+  assert.equal(sql(`select total || '|' || table_label || '|' || guest_name || '|' || note || '|' || status from public.orders where account_id = '${accountId}'`), "620.00|Table 7|Asha|Less spicy please|new");
+
+  // The owner's Orders screen shows it; accepting and serving update the guest's page.
+  await page.goto(`/admin/${accountId}/orders/`);
+  const card = page.locator(".admin-order").filter({ hasText: "#1 · Table 7" });
+  await expect(card).toContainText("2 × Veg Biryani");
+  await expect(card).toContainText("Note: Less spicy please");
+  await expect(card).toContainText("₹620");
+  await fits("Orders");
+  await page.screenshot({ path: "test-results/admin-orders-phone.png", fullPage: true });
+  await card.getByRole("button", { name: "Accept" }).click();
+  await expect(page.locator("#orders-preparing").locator("..").locator(".admin-order")).toContainText("#1 · Table 7");
+  await expect(guestPage.getByRole("status")).toContainText("Being prepared", { timeout: 15000 });
+  await page.locator(".admin-order").filter({ hasText: "#1 · Table 7" }).getByRole("button", { name: "Served" }).click();
+  await expect(guestPage.getByRole("status")).toContainText("Served", { timeout: 15000 });
+  // Back on the menu, the guest finds the order again.
+  await guestPage.getByRole("link", { name: "Back to the menu" }).click();
+  await expect(guestPage.locator(".order-bar-recent")).toContainText("Your order 1");
+  await guestPage.close();
+
+  // Pausing stops new orders; guests can still read the menu.
+  page.once("dialog", d => d.accept());
+  await page.getByRole("button", { name: "Pause orders" }).click();
+  await expect(page.getByText("Paused", { exact: true })).toBeVisible();
+  guestPage = await guest(`/${SLUG}/menu/?t=${code}`);
+  await expect(guestPage.locator(".restaurant-dish").first()).toBeVisible();
+  await expect(guestPage.locator(".order-add-button")).toHaveCount(0);
+  await guestPage.close();
+  await page.getByRole("button", { name: "Start taking orders" }).click();
+  await expect(page.getByText("Taking orders", { exact: true })).toBeVisible();
+  sql(`update public.qr_links set label = '${firstLabel}' where account_id = '${accountId}'`);
+
   // ---- Staff invites a new person; the email link sets a password -----------------------
   await page.goto(`/admin/${accountId}/team/`);
   await expect(page.getByText(OWNER.email)).toBeVisible();
@@ -513,6 +582,7 @@ try {
   };
   await notFound(`/admin/${demoAccount}/`, "another customer's account is not found");
   await notFound(`/admin/${demoAccount}/guests/`, "another customer's guest list is not found");
+  await notFound(`/admin/${demoAccount}/orders/`, "another customer's orders are not found");
   await notFound("/admin/plans/", "owners cannot open the plan editor");
   const demoMenu = sql(`select id from public.menus where account_id = '${demoAccount}' and slug = 'menu'`);
   await page.goto(`/admin/preview/${demoMenu}/`);

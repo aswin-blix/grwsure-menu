@@ -19,6 +19,8 @@ export type GuestMenu = {
   offer:GuestOffer|null;
   categories:GuestCategory[];
   feedback:{enabled:boolean;guestList:boolean;demo:boolean};
+  /** Guests can order from the table (plan includes it, venue online and not paused, everyday menu). */
+  ordering:{enabled:boolean};
   /** home: "back to presentation" link for legacy demo pages; menus: the restaurant's menu list; presentation: GRWSURE sales page for demo outlets. */
   links:{home:string|null;menus:string|null;presentation:string|null};
 };
@@ -37,7 +39,7 @@ export function snapshotToGuestMenu(input:{
   snapshot:unknown;
   soldOutIds?:string[];
   ratings?:{dish_id:string;average:number|string;ratings:number|string}[];
-  features?:{feedback:boolean;guest_list:boolean};
+  features?:{feedback:boolean;guest_list:boolean;ordering?:boolean};
   photoBase?:string;
 }):GuestMenu;
 export function photoUrl(path:unknown,photoBase?:string):string;

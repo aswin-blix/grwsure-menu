@@ -44,6 +44,7 @@ async function Plans() {
         <label className="admin-check"><input type="checkbox" name="allows_feedback" defaultChecked={plan.allows_feedback} /> Guest feedback and dish ratings</label>
         <label className="admin-check"><input type="checkbox" name="allows_guest_list" defaultChecked={plan.allows_guest_list} /> Opt-in guest list</label>
         <label className="admin-check"><input type="checkbox" name="allows_monthly_report" defaultChecked={plan.allows_monthly_report} /> Monthly top-dishes report</label>
+        <label className="admin-check"><input type="checkbox" name="allows_ordering" defaultChecked={plan.allows_ordering} /> Ordering from the table</label>
         <div className="admin-grid three">
           <Field label="Team changes a month"><input name="team_changes_per_month" type="number" min={0} defaultValue={plan.team_changes_per_month} /></Field>
           <Field label="WhatsApp messages a month" hint="Release 2"><input name="whatsapp_messages_per_month" type="number" min={0} defaultValue={plan.whatsapp_messages_per_month} /></Field>

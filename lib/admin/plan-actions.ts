@@ -20,6 +20,7 @@ function planFields(form: FormData) {
     allows_feedback: checked(form, "allows_feedback"),
     allows_guest_list: checked(form, "allows_guest_list"),
     allows_monthly_report: checked(form, "allows_monthly_report"),
+    allows_ordering: checked(form, "allows_ordering"),
     team_changes_per_month: whole(form, "team_changes_per_month", "team changes a month", { max: 1000 }),
     whatsapp_messages_per_month: whole(form, "whatsapp_messages_per_month", "WhatsApp messages a month", { max: 1_000_000 }),
     whatsapp_broadcasts_per_month: whole(form, "whatsapp_broadcasts_per_month", "broadcasts a month", { max: 100 }),
