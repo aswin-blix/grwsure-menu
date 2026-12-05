@@ -127,6 +127,12 @@ try {
   await page.getByRole("button", { name: "Add category" }).click();
   await expect(page.getByRole("heading", { name: "Starters" })).toBeVisible();
   await expect(page.getByLabel("New category")).toHaveValue("");
+  // One-tap suggestions: a name already on the menu is not offered; tapping another adds it.
+  await expect(page.locator(".admin-chip", { hasText: "Starters" })).toHaveCount(0);
+  await page.locator(".admin-chip", { hasText: "Desserts" }).click();
+  await expect(page.getByRole("heading", { name: "Desserts" })).toBeVisible();
+  await expect(page.locator(".admin-chip", { hasText: "Desserts" })).toHaveCount(0);
+  assert.equal(sql(`select count(*) from public.categories where account_id = '${accountId}' and name = 'Desserts' and deleted_at is null`), "1");
 
   // Opens a collapsible section without toggling it shut when it is already open.
   const open = async summary => page.locator(`details:has(> summary:has-text("${summary}"))`).first().evaluate(d => { d.open = true; });
@@ -138,6 +144,9 @@ try {
     await form.getByLabel("Food type").selectOption(veg);
     await form.getByRole("button", { name: "Add dish" }).click();
     await expect(form.getByRole("status")).toContainText(`Added "${name}"`);
+    // The form stays open, empty and ready for the next dish.
+    await expect(form.getByLabel("Dish name")).toHaveValue("");
+    await expect(form.getByLabel("Dish name")).toBeFocused();
   };
   await addDish("Gobi 65", "150", "veg");
   await addDish("Chicken 65", "₹1,190.50", "nonveg");
@@ -226,7 +235,7 @@ try {
   await guestPage.close();
 
   await open("Edit Chicken 65");
-  const editForm = page.locator("details:has(> summary:text('Edit Chicken 65')) form").first();
+  const editForm = page.locator("details:has(> summary:has-text('Edit Chicken 65')) form").first();
   await editForm.getByLabel("Price (₹)").fill("210");
   await editForm.getByRole("button", { name: "Save dish" }).click();
   await expect(editForm.getByRole("status")).toContainText("Saved");
@@ -276,7 +285,8 @@ try {
   assert.equal(dishCount(), 5);
 
   await open("Edit Chicken 65");
-  const chicken = page.locator("details:has(> summary:text('Edit Chicken 65')) form").first();
+  const chicken = page.locator("details:has(> summary:has-text('Edit Chicken 65')) form").first();
+  await chicken.locator("details.admin-subsection:has(> summary:has-text('Labels'))").evaluate(d => { d.open = true; });
   await chicken.getByLabel("Spicy", { exact: true }).check();
   await chicken.locator("details.admin-subsection:has(> summary:has-text('Translations'))").evaluate(d => { d.open = true; });
   await chicken.getByLabel("Name in Tamil").fill("சிக்கன் 65");
@@ -288,7 +298,7 @@ try {
   assert.equal(sql(`select c.name || '|' || array_to_string(d.tags, ',') || '|' || (d.translations #>> '{ta,name}') from public.dishes d join public.categories c on c.id = d.category_id where d.account_id = '${accountId}' and d.name = 'Chicken 65'`), "Biryani|spicy|சிக்கன் 65");
   // Bad sizes are explained.
   await open("Edit Egg Biryani");
-  const egg = page.locator("details:has(> summary:text('Edit Egg Biryani')) form").first();
+  const egg = page.locator("details:has(> summary:has-text('Edit Egg Biryani')) form").first();
   await egg.locator("details.admin-subsection:has(> summary:has-text('Sizes'))").evaluate(d => { d.open = true; });
   await egg.getByLabel("Sizes").fill("Half |");
   await egg.getByRole("button", { name: "Save dish" }).click();
@@ -365,6 +375,23 @@ try {
   await expect(page.getByText("This is a copy, saved as a draft.")).toBeVisible();
   await expect(page.locator(".admin-dish:visible")).toHaveCount(5); // the previous page stays hidden in the document
   assert.equal(sql(`select count(*) from public.menus where account_id = '${accountId}' and slug = 'admin-test-copy' and published_version_id is null`), "1");
+
+  // ---- A new menu from the New menu page ---------------------------------------------------
+  await page.goto(`/admin/${accountId}/menus/new/`);
+  await page.getByLabel("Menu name").fill("Admin Test Lunch");
+  await page.getByLabel("Everyday menu").check();
+  await fits("New menu");
+  // Dates the wrong way round are refused and the name stays.
+  await page.locator("details:has(> summary:has-text('More options'))").evaluate(d => { d.open = true; });
+  await page.getByLabel("Shown from").fill("2027-01-10");
+  await page.getByLabel("Shown until").fill("2027-01-05");
+  await page.getByRole("button", { name: "Create menu" }).click();
+  await expect(page.locator(".admin-message.is-error")).toContainText("on or after the first day");
+  await expect(page.getByLabel("Menu name")).toHaveValue("Admin Test Lunch");
+  await page.getByLabel("Shown until").fill("");
+  await page.getByRole("button", { name: "Create menu" }).click();
+  await expect(page.getByText("Start by adding a category")).toBeVisible();
+  assert.equal(sql(`select kind || '|' || theme || '|' || starts_on from public.menus where account_id = '${accountId}' and slug = 'admin-test-lunch'`), "standard|classic|2027-01-10");
 
   // ---- Billing: overdue customers are listed; cancelling takes the menus offline ----------
   await page.goto(`/admin/${accountId}/settings/`);

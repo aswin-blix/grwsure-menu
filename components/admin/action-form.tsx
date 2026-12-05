@@ -9,7 +9,8 @@ const Pending = createContext(false);
 /**
  * An admin form that runs a server action and shows its result next to the button.
  * Fields keep what was typed when the action reports a problem; `resetOnSuccess` clears
- * them after a successful add. `confirm` asks first, for actions that remove things.
+ * them after a successful add and puts the cursor back in the field marked `data-refocus`,
+ * ready for the next one. `confirm` asks first, for actions that remove things.
  */
 export function ActionForm({ action, children, className, resetOnSuccess, confirm, quiet }: {
   action: Action; children: ReactNode; className?: string;
@@ -18,7 +19,9 @@ export function ActionForm({ action, children, className, resetOnSuccess, confir
   const [state, run, pending] = useActionState(action, null);
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => {
-    if (state?.ok && resetOnSuccess) form.current?.reset();
+    if (!state?.ok || !resetOnSuccess) return;
+    form.current?.reset();
+    form.current?.querySelector<HTMLElement>("[data-refocus]")?.focus();
   }, [state, resetOnSuccess]);
   const message = state?.error ?? (quiet ? "" : state?.ok ?? "");
   return (

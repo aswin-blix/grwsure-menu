@@ -24,6 +24,8 @@ type Dish = {
 };
 type Category = { id: string; name: string; translations: unknown };
 
+/** One-tap category names offered under "New category"; names already on the menu are left out. */
+const CATEGORY_IDEAS = ["Starters", "Soups", "Main course", "Biryani", "Breads", "Rice", "Desserts", "Drinks"];
 const THEME_NAMES = { classic: "Classic", christmas: "Christmas", indian: "Indian special", diwali: "Diwali" } as const;
 const stamp = (value: string) => new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(value));
 const obj = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -65,6 +67,8 @@ export default async function MenuEditorPage({ params, searchParams }: { params:
   const offerDishes = new Set(Array.isArray(offer.dish_ids) ? offer.dish_ids.map(String) : []);
   const price = (dish: Dish) => dishPriceText({ price: dish.price, options: Array.isArray(dish.options) ? dish.options : [] }, outlet.currency);
   const photos = photoBase();
+  const taken = new Set(categories.map(c => c.name.trim().toLowerCase()));
+  const ideas = CATEGORY_IDEAS.filter(name => !taken.has(name.toLowerCase()));
 
   return <>
     <p className="admin-crumb"><Link href={`/admin/${account.id}/`}>← All menus</Link></p>
@@ -79,13 +83,15 @@ export default async function MenuEditorPage({ params, searchParams }: { params:
     </p>
 
     {/* ---- Dishes ---- */}
-    {categories.length === 0 && <Notice><p>Start by adding a category, such as Starters or Biryani, then add its dishes.</p></Notice>}
+    {categories.length === 0
+      ? <Notice><p><strong>Start by adding a category</strong>, such as Starters or Biryani. Then add its dishes one at a time, or paste a whole menu under "Add many dishes at once".</p></Notice>
+      : <p className="admin-muted">Changes stay a draft until you press Publish. Sold-out marks are the exception: guests see them at once.</p>}
     {categories.map((category, index) => {
       const own = dishes.filter(d => d.category_id === category.id);
       return <details key={category.id} className="admin-category" open>
         <summary><h3>{category.name}</h3><span className="admin-muted">{own.length} {own.length === 1 ? "dish" : "dishes"}</span></summary>
         <div className="admin-category-body">
-          {own.length === 0 && <p className="admin-muted">No dishes yet.</p>}
+          {own.length === 0 && <p className="admin-muted">No dishes here yet. Add the first one below.</p>}
           {own.map((dish, dishIndex) => {
             const isSoldOut = soldOut.has(dish.id);
             return <div key={dish.id} id={`dish-${dish.id}`} className={"admin-dish" + (isSoldOut ? " is-sold-out" : "")}>
@@ -103,9 +109,9 @@ export default async function MenuEditorPage({ params, searchParams }: { params:
                 </ActionForm>
               </div>
               <details className="admin-dish-edit">
-                <summary>Edit {dish.name}</summary>
+                <summary><span className="admin-when-closed">Edit<span className="admin-sr"> {dish.name}</span></span><span className="admin-when-open" aria-hidden="true">Close</span></summary>
                 <ActionForm action={updateDish.bind(null, account.id, menu.id, dish.id)}>
-                  <DishFields dish={dish} categories={categories} />
+                  <DishFields dish={dish} categories={categories} kind={menu.kind} />
                   <Submit>Save dish</Submit>
                 </ActionForm>
                 <h4 style={{ margin: "16px 0 6px", fontSize: 15 }}>Photo</h4>
@@ -126,15 +132,15 @@ export default async function MenuEditorPage({ params, searchParams }: { params:
               </details>
             </div>;
           })}
-          <details className="admin-dish-edit" style={{ borderTop: "1px solid #eee8da", paddingTop: 8 }}>
+          <details className="admin-add-dish">
             <summary>Add a dish to {category.name}</summary>
             <ActionForm action={addDish.bind(null, account.id, menu.id, category.id)} resetOnSuccess>
-              <DishFields />
+              <DishFields kind={menu.kind} />
               <Submit pendingText="Adding…">Add dish</Submit>
             </ActionForm>
           </details>
-          <details className="admin-dish-edit">
-            <summary>Category options</summary>
+          <details className="admin-category-options">
+            <summary>Rename, move or remove {category.name}</summary>
             <ActionForm action={renameCategory.bind(null, account.id, menu.id, category.id)}>
               <Field label="Category name"><input name="name" defaultValue={category.name} required maxLength={60} /></Field>
               <TranslationFields value={category.translations} fields={[{ name: "name", label: "Name", max: 60 }]} />
@@ -155,15 +161,19 @@ export default async function MenuEditorPage({ params, searchParams }: { params:
     })}
     <div className="admin-card">
       <ActionForm action={addCategory.bind(null, account.id, menu.id)} resetOnSuccess>
-        <Field label="New category" hint="For example: Starters, Biryani, Desserts"><input name="name" required maxLength={60} /></Field>
+        <Field label="New category" hint="A heading on the menu, with its own dishes"><input name="name" required maxLength={60} /></Field>
         <Submit pendingText="Adding…">Add category</Submit>
       </ActionForm>
+      {ideas.length > 0 && <ActionForm action={addCategory.bind(null, account.id, menu.id)} className="admin-ideas">
+        <span className="admin-muted" id="category-ideas">Or tap one to add it:</span>
+        {ideas.map(name => <button key={name} className="admin-chip" name="name" value={name} aria-describedby="category-ideas">{name}</button>)}
+      </ActionForm>}
     </div>
 
     {/* ---- Many dishes at once ---- */}
-    <details className="admin-card" open={dishes.length === 0}>
+    <details className="admin-card">
       <summary><h2 style={{ margin: 0 }}>Add many dishes at once</h2></summary>
-      <p className="admin-muted">Type or paste one dish per line as <strong>Name | Price | Type | Description</strong>. A line ending in a colon, such as <strong>Starters:</strong>, starts a category. You can also copy the cells straight from a spreadsheet in that column order.</p>
+      <p className="admin-muted">Quickest when the menu is already typed out or in a spreadsheet. Type or paste one dish per line as <strong>Name | Price | Type | Description</strong>. A line ending in a colon, such as <strong>Starters:</strong>, starts a category. You can also copy the cells straight from a spreadsheet in that column order.</p>
       <pre className="admin-example">{"Starters:\nGobi 65 | 150 | veg | Crisp cauliflower\nChicken 65 | 190 | non-veg\nBiryani:\nChicken Biryani | Half 180 / Full 320 | non-veg\nEgg Biryani | 160 | egg"}</pre>
       <ActionForm action={bulkAddDishes.bind(null, account.id, menu.id)} resetOnSuccess>
         <Field label="Dishes" hint="Type is veg, non-veg, egg or blank. Price can be blank, a number, or sizes such as Half 180 / Full 320.">
@@ -179,12 +189,12 @@ export default async function MenuEditorPage({ params, searchParams }: { params:
     {/* ---- Publish ---- */}
     <div className="admin-sticky-publish">
       <ActionForm action={publishMenu.bind(null, account.id, menu.id)}>
-        <div className="admin-row">
-          <p className="grow">{unpublished
-            ? <><strong>Guests don't see your latest changes yet.</strong> Sold-out marks are the exception: they show at once.</>
+        <div className="admin-publish-row">
+          <p>{unpublished
+            ? <strong>Guests don't see your latest changes yet.</strong>
             : <>Guests see this menu as it is now.</>}</p>
           <Link className="admin-button secondary small" href={`/admin/preview/${menu.id}/`}>Preview</Link>
-          <Submit className="admin-button publish" pendingText="Publishing…">Publish</Submit>
+          <Submit className="admin-button publish small" pendingText="Publishing…">Publish</Submit>
         </div>
       </ActionForm>
     </div>
@@ -286,31 +296,35 @@ export default async function MenuEditorPage({ params, searchParams }: { params:
   </>;
 }
 
-function DishFields({ dish, categories }: { dish?: Dish; categories?: Category[] }) {
+/** The dish form. The everyday fields come first; sizes, labels and translations stay folded until needed. */
+function DishFields({ dish, categories, kind }: { dish?: Dish; categories?: Category[]; kind: string }) {
   const tags = new Set(dish?.tags ?? []);
   return <>
-    <Field label="Dish name"><input name="name" defaultValue={dish?.name} required maxLength={80} /></Field>
-    <Field label="Description" hint="Optional, one line"><input name="detail" defaultValue={dish?.detail} maxLength={240} /></Field>
-    <div className="admin-grid two">
-      <Field label="Price (₹)" hint="Leave blank if included in a set price"><input name="price" inputMode="decimal" defaultValue={dish?.price ?? ""} /></Field>
+    <Field label="Dish name"><input name="name" defaultValue={dish?.name} required maxLength={80} data-refocus={dish ? undefined : ""} /></Field>
+    <div className="admin-grid two always">
+      <Field label="Price (₹)" hint={kind === "event" ? "Blank if it's in the set price" : undefined}><input name="price" inputMode="decimal" defaultValue={dish?.price ?? ""} /></Field>
       <Field label="Food type"><select name="veg" defaultValue={dish?.veg === true ? "veg" : dish?.veg === false ? "nonveg" : ""}>
-        <option value="veg">Vegetarian</option><option value="nonveg">Non-vegetarian</option><option value="">Not stated</option>
+        <option value="veg">Veg</option><option value="nonveg">Non-veg</option><option value="">Not stated</option>
       </select></Field>
     </div>
+    <Field label="Description" hint="Optional, one line"><input name="detail" defaultValue={dish?.detail} maxLength={240} /></Field>
+    <label className="admin-check"><input type="checkbox" name="is_special" defaultChecked={dish?.is_special} /> Today's special</label>
+    {categories && categories.length > 1 && <Field label="Category" hint="Choose another category to move this dish there.">
+      <select name="category" defaultValue={dish?.category_id}>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+    </Field>}
     <details className="admin-subsection" open={Boolean(dish && Array.isArray(dish.options) && dish.options.length)}>
       <summary>Sizes with their own prices</summary>
       <Field label="Sizes" hint='One per line as "Size | Price", for example Half | 180 and Full | 320. When filled, these replace the single price.'>
         <textarea name="options" rows={3} defaultValue={formatOptions(dish?.options)} spellCheck={false} />
       </Field>
     </details>
-    <fieldset className="admin-tags">
-      <legend>Labels</legend>
-      {Object.entries(DISH_TAGS).map(([value, label]) => <label key={value} className="admin-check"><input type="checkbox" name="tags" value={value} defaultChecked={tags.has(value)} /> {label}</label>)}
-    </fieldset>
-    <label className="admin-check"><input type="checkbox" name="is_special" defaultChecked={dish?.is_special} /> Today's special</label>
-    {categories && categories.length > 1 && <Field label="Category" hint="Choose another category to move this dish there.">
-      <select name="category" defaultValue={dish?.category_id}>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-    </Field>}
+    <details className="admin-subsection">
+      <summary>Labels{tags.size ? ` (${tags.size})` : ": spicy, vegan, contains nuts…"}</summary>
+      <fieldset className="admin-tags">
+        <legend className="admin-sr">Labels</legend>
+        {Object.entries(DISH_TAGS).map(([value, label]) => <label key={value} className="admin-check"><input type="checkbox" name="tags" value={value} defaultChecked={tags.has(value)} /> {label}</label>)}
+      </fieldset>
+    </details>
     <TranslationFields value={dish?.translations} fields={[{ name: "name", label: "Name", max: 80 }, { name: "detail", label: "Description", max: 240 }]} />
   </>;
 }

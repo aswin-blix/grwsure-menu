@@ -23,24 +23,30 @@ export default async function NewMenuPage({ params, searchParams }: { params: Pa
         {account.outlets.length > 1
           ? <Field label="Venue"><select name="outlet" defaultValue={chosen.id}>{account.outlets.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select></Field>
           : <input type="hidden" name="outlet" value={chosen.id} />}
-        <Field label="Title" hint="For example: Lunch, Christmas Eve buffet, Diwali specials"><input name="title" required maxLength={120} /></Field>
-        <div className="admin-grid two">
-          <Field label="Type"><select name="kind" defaultValue="event">
-            <option value="standard">Everyday menu (with prices, specials and offer)</option>
-            <option value="event">Event or festival menu</option>
-          </select></Field>
-          <Field label="Look"><select name="theme" defaultValue="classic">
-            <option value="classic">Classic</option><option value="christmas">Christmas</option>
-            <option value="indian">Indian special</option><option value="diwali">Diwali</option>
-          </select></Field>
-        </div>
-        <div className="admin-grid two">
-          <Field label="Shown from" hint="Optional. Before this day the menu stays off the venue's list."><input type="date" name="starts_on" /></Field>
-          <Field label="Shown until" hint="Optional. After this day it leaves the list."><input type="date" name="ends_on" /></Field>
-        </div>
-        <Field label="Web address" hint={`Optional. Made from the title if blank: /${chosen.slug}/your-title/`}>
-          <input name="slug" maxLength={60} pattern="[a-z0-9]+(-[a-z0-9]+)*" autoCapitalize="off" />
-        </Field>
+        <Field label="Menu name" hint="For example: Lunch, Christmas Eve buffet, Diwali specials"><input name="title" required maxLength={120} /></Field>
+        <fieldset className="admin-choice">
+          <legend>What kind of menu is it?</legend>
+          <label><input type="radio" name="kind" value="standard" />
+            <span><strong>Everyday menu</strong>Dishes with their own prices, today's special and an offer.</span></label>
+          <label><input type="radio" name="kind" value="event" defaultChecked />
+            <span><strong>Event or festival menu</strong>A set menu for one occasion, such as a buffet with a price per person.</span></label>
+        </fieldset>
+        <Field label="Look" hint="The colours and decoration guests see. You can change it later."><select name="theme" defaultValue="classic">
+          <option value="classic">Classic</option><option value="christmas">Christmas</option>
+          <option value="indian">Indian special</option><option value="diwali">Diwali</option>
+        </select></Field>
+        <details className="admin-subsection">
+          <summary>More options: dates and web address</summary>
+          <p className="admin-muted">All optional. You can set these later under Menu details.</p>
+          <div className="admin-grid two">
+            <Field label="Shown from" hint="Before this day the menu stays off the venue's list."><input type="date" name="starts_on" /></Field>
+            <Field label="Shown until" hint="After this day it leaves the list."><input type="date" name="ends_on" /></Field>
+          </div>
+          <Field label="Web address" hint={`Made from the name if blank: /${chosen.slug}/your-menu-name/`}>
+            <input name="slug" maxLength={60} pattern="[a-z0-9]+(-[a-z0-9]+)*" autoCapitalize="off" />
+          </Field>
+        </details>
+        <p className="admin-muted">Next you'll add the categories and dishes. Guests see nothing until you publish.</p>
         <Submit pendingText="Creating…">Create menu</Submit>
       </ActionForm>
     </div>
