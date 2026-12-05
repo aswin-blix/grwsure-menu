@@ -1,6 +1,6 @@
 # GRWSURE Smart QR Menu — client presentation
 
-A responsive, animated Next.js presentation built from the supplied restaurant catalog, and (on branch `multi-restaurant`) the multi-restaurant menu service behind it: one deployment and one Supabase database for many restaurants, with QR links, feedback and an opt-in guest list. See the multi-restaurant section of [AI-HANDOFF.md](AI-HANDOFF.md) for its setup; the static GitHub Pages notes below describe main.
+A responsive, animated Next.js presentation built from the supplied restaurant catalog, and (on branch `multi-restaurant`) the multi-restaurant menu service behind it: one deployment and one Supabase database for many restaurants, with QR links, feedback, an opt-in guest list and ordering from the table. It runs on a Vercel preview with the production database; [DEPLOY.md](DEPLOY.md) records the deployment progress. See the multi-restaurant section of [AI-HANDOFF.md](AI-HANDOFF.md) for its setup; the static GitHub Pages notes below describe main.
 
 ## Continuing with another coding agent
 
@@ -63,7 +63,7 @@ Browser tests use installed Microsoft Edge in headless mode. To use a different 
 
 ## Scope and content notes
 
-This is a client presentation and local interactive demo, not an operational QR-menu service. It does not store reviews, create a customer database, send messages, place orders or process payments. WhatsApp buttons open an enquiry draft; the visitor chooses whether to send it.
+On main, this is a client presentation and local interactive demo, not an operational QR-menu service (the multi-restaurant branch adds the operational service). It does not store reviews, create a customer database, send messages, place orders or process payments. WhatsApp buttons open an enquiry draft; the visitor chooses whether to send it.
 
 Placeholder pricing, not confirmed (the page labels it as illustrative). Setup: ₹4,999 for up to 10 tables. Plans: ₹499 / ₹999 / ₹1,499 monthly, excluding GST. Extra table stands are quoted separately. Annual fees use ten monthly payments for twelve months. The first-month offer is shown separately; no unconfirmed stacking discount is calculated.
 

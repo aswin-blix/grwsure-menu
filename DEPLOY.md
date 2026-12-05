@@ -2,18 +2,18 @@
 
 How the site goes live on Vercel with a production Supabase database. Decided on 5 December 2026: test on a Vercel preview of the `multi-restaurant` branch first, then merge to main. Use the Vercel address (grwsure-menu.vercel.app) until a real domain is chosen, use Supabase's built-in email for now (the sending domain will be decided later), and include the Kaveri Kitchen demo restaurant.
 
-## Progress (updated 5 December 2026)
+## Progress (updated 5 December 2026, end of day)
 
 | Step | State |
 |---|---|
 | 1. Supabase project | Done. Project `grwsure-menu`, ref `abofqlpmtecahbotqtmd`, Mumbai, Free plan, organization GRWSURE. |
-| 2. Database | Done. 4 migrations and the seed applied, checked with a read-only query: Kaveri Kitchen demo with 4 published menus, QR codes kkmenu/kkxmas/kkindian/kkdiwali, 3 plans, dish-photos bucket, no users. |
+| 2. Database | Done. All 6 migrations (the last two, menu tools and ordering, added later on 5 December 2026) and the seed applied, checked with a read-only query: Kaveri Kitchen demo with 4 published menus, QR codes kkmenu/kkxmas/kkindian/kkdiwali, 3 plans, dish-photos bucket, no users. |
 | 3. Sign-in settings | Done for testing. Sign-up off (confirmed through the Auth API). Site URL set to the branch preview address and both Redirect URLs present (dashboard screenshot, 5 December 2026). Email templates blocked: Supabase lets you edit them only with custom SMTP (see step 3). |
 | Build settings | Checked: framework Next.js, no overrides, root directory empty. |
 | 4. Vercel environment variables | Done. Confirmed from dashboard screenshots: the 5 variables on Production and on Preview, with `SITE_URL` set separately for each. `.env.supabase-production` holds the Supabase values and the bypass secret. |
 | 5. Preview | Working. Rebuilt from commit 9305b18 (a Redeploy from the dashboard had not happened). Checked with the bypass secret: presentation, `/kaveri-kitchen/` and all four menus load; `/q/kkmenu/`, `/q/kkxmas/`, `/q/kkindian/` and `/q/kkdiwali/` redirect to their menus; an unknown QR code gives 404; `/admin/login/` shows the sign-in form and `/admin/` redirects there. Delete the bypass secret in Vercel when testing is finished. |
 | 6. First staff login | Done on 5 December 2026: one staff login on production (checked with a read-only query). Its first password was weak; change it at `/admin/password/` if not done yet. |
-| 7. Check the preview | In progress. A downloaded QR code scanned on a phone opens its menu, after fixing the Preview `SITE_URL` (it lacked `.vercel.app`) and rebuilding from commit bc05d9d. Rest of the step 7 list still to check. |
+| 7. Check the preview | In progress. Done: a downloaded QR code scanned on a phone opens its menu (after fixing the Preview `SITE_URL`, which lacked `.vercel.app`); the demo order flow works on the preview and stores nothing. Still to do by the owner: a real order from a phone (see "Testing a real order" in step 7) and the rest of the step 7 list. |
 | 8. Go live | Not started. Needs the owner's go-ahead. |
 | Ordering | Applied to production on 5 December 2026 (the owner ran `npx supabase db push --remote`; `migration list --remote` then showed all 6 migrations, and a read-only query found the empty orders table and the pause column). Merged into `multi-restaurant` and pushed afterwards. To test: label a QR code "Table 1", scan it, order, and accept it from the Orders tab. |
 | New migration | Done on 5 December 2026. `20261206000000_menu_tools.sql` (sizes, food labels, translations, menu hours, copy menu, logo, price note, billing fields, offline accounts) applied with `npx supabase db push --remote`; `migration list --remote` then showed all 5 migrations on production. The branch was pushed afterwards so Vercel rebuilds the preview. |
@@ -123,6 +123,18 @@ Check each of these on a phone:
 - Use **Forgot password** (only after SMTP and the templates are set up).
 
 Delete the test customer afterwards.
+
+### Testing a real order
+
+The demo restaurant never saves orders, so use a test customer on the **Standard** plan:
+
+1. Add dishes to its menu (at least one with a price) and **Publish**.
+2. In its **QR codes** tab, under "Change label or destination", set the label to `Table 1`.
+3. Open its **Orders** tab on a laptop and tap the screen once, so it may beep.
+4. Download the QR code, scan it with a phone, tap **Add** on two dishes, **View order**, add a note, **Place order**. The phone shows "Order 1 · Table 1 · Sent to the restaurant".
+5. Within about 10 seconds the order appears on the laptop with a beep. **Accept**: the phone changes to "Being prepared". **Served**: it changes to "Served".
+6. **Pause orders**, reload the menu on the phone: the Add buttons are gone. **Start taking orders** again.
+7. Delete the test customer (its orders go with it).
 
 ## 8. Go live
 
