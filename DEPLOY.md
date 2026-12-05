@@ -2,17 +2,18 @@
 
 How the site goes live on Vercel with a production Supabase database. Decided on 5 December 2026: test on a Vercel preview of the `multi-restaurant` branch first, then merge to main. Use the Vercel address (grwsure-menu.vercel.app) until a real domain is chosen, use Supabase's built-in email for now (the sending domain will be decided later), and include the Kaveri Kitchen demo restaurant.
 
-## Progress (paused 5 December 2026)
+## Progress (updated 5 December 2026)
 
 | Step | State |
 |---|---|
 | 1. Supabase project | Done. Project `grwsure-menu`, ref `abofqlpmtecahbotqtmd`, Mumbai, Free plan, organization GRWSURE. |
 | 2. Database | Done. 4 migrations and the seed applied, checked with a read-only query: Kaveri Kitchen demo with 4 published menus, QR codes kkmenu/kkxmas/kkindian/kkdiwali, 3 plans, dish-photos bucket, no users. |
-| 3. Sign-in settings | Partly done. Sign-up off and the two Redirect URLs added (to confirm). Site URL still to set. Email templates blocked: Supabase lets you edit them only with custom SMTP (see step 3). |
+| 3. Sign-in settings | Partly done. Sign-up off (confirmed through the Auth API on 5 December 2026). The two Redirect URLs added (to confirm). Site URL still to set. Email templates blocked: Supabase lets you edit them only with custom SMTP (see step 3). |
 | Build settings | Checked: framework Next.js, no overrides, root directory empty. |
-| 4. Vercel environment variables | In progress. The owner was adding them when paused. |
-| 5. Preview | Branch preview address: `https://grwsure-menu-git-multi-r-f993c5-aswinasvin13-gmailcoms-projects.vercel.app`. It builds; needs the variables, then **Redeploy**. Still to add: a protection bypass secret for automated checks. |
-| 6–8 | Not started. |
+| 4. Vercel environment variables | Done. Confirmed from dashboard screenshots: the 5 variables on Production and on Preview, with `SITE_URL` set separately for each. `.env.supabase-production` holds the Supabase values and the bypass secret. |
+| 5. Preview | Working. Rebuilt from commit 9305b18 (a Redeploy from the dashboard had not happened). Checked with the bypass secret: presentation, `/kaveri-kitchen/` and all four menus load; `/q/kkmenu/`, `/q/kkxmas/`, `/q/kkindian/` and `/q/kkdiwali/` redirect to their menus; an unknown QR code gives 404; `/admin/login/` shows the sign-in form and `/admin/` redirects there. Delete the bypass secret in Vercel when testing is finished. |
+| 6. First staff login | Next. Production has no users yet. |
+| 7–8 | Not started. Supabase Site URL (step 3) still to confirm. |
 | New migration | Done on 5 December 2026. `20261206000000_menu_tools.sql` (sizes, food labels, translations, menu hours, copy menu, logo, price note, billing fields, offline accounts) applied with `npx supabase db push --remote`; `migration list --remote` then showed all 5 migrations on production. The branch was pushed afterwards so Vercel rebuilds the preview. |
 
 Keys and passwords never go in chat, commits or screenshots. Keep them in your password manager, the Vercel and Supabase dashboards, and the untracked file `.env.supabase-production`.
