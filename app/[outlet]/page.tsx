@@ -2,14 +2,18 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { io } from "next/cache";
 import { Suspense } from "react";
+import Unavailable from "../../components/guest/unavailable";
+import { photoUrl, withinHours } from "../../lib/guest-menu.mjs";
 import { getMenuList, getOutlet } from "../../lib/menu-data";
+import { photoBase } from "../../lib/supabase/server";
 import "../../components/guest/guest.css";
 
 type Params = Promise<{ outlet: string }>;
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const outlet = await getOutlet((await params).outlet);
-  return { title: outlet ? `${outlet.name} | Menus` : "Restaurant not found", robots: { index: false, follow: false } };
+  const title = !outlet ? "Restaurant not found" : outlet.features.online ? `${outlet.name} | Menus` : `${outlet.name} | Menu not available`;
+  return { title, robots: { index: false, follow: false } };
 }
 
 export default function Page({ params }: { params: Params }) {
@@ -18,21 +22,33 @@ export default function Page({ params }: { params: Params }) {
   </Suspense>;
 }
 
-function today(timeZone: string): string {
-  try { return new Intl.DateTimeFormat("en-CA", { timeZone }).format(new Date()); }
-  catch { return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()); }
+/** Today's date ("2026-12-06") and time ("19:45") where the venue is. */
+function localNow(timeZone: string): { date: string; time: string } {
+  const read = (zone: string) => {
+    const now = new Date();
+    return {
+      date: new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(now),
+      time: new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(now),
+    };
+  };
+  try { return read(timeZone); } catch { return read("Asia/Kolkata"); }
 }
 
 async function OutletMenus({ params }: { params: Params }) {
   const outlet = await getOutlet((await params).outlet);
   if (!outlet) notFound();
-  await io(); // today's date must be read per request, not frozen into the page
-  const date = today(outlet.timezone);
-  // Event menus appear only between their start and end dates; their own links keep working.
+  if (!outlet.features.online) return <Unavailable name={outlet.name} />;
+  await io(); // today's date and time must be read per request, not frozen into the page
+  const { date, time } = localNow(outlet.timezone);
+  // Menus appear only between their start and end dates and within their daily hours;
+  // their own links keep working.
   const menus = (await getMenuList(outlet.slug, outlet.id))
-    .filter(menu => (!menu.starts_on || menu.starts_on <= date) && (!menu.ends_on || menu.ends_on >= date));
+    .filter(menu => (!menu.starts_on || menu.starts_on <= date) && (!menu.ends_on || menu.ends_on >= date))
+    .filter(menu => withinHours(menu.shown_from, menu.shown_until, time));
+  const logo = photoUrl(outlet.logo_path, photoBase());
   return <main className="outlet-menus">
     {outlet.is_demo && <p className="outlet-demo">Sample restaurant · menu demo</p>}
+    {logo && <img className="outlet-logo" src={logo} alt={`${outlet.name} logo`} />}
     <p className="feedback-eyebrow">Welcome to</p>
     <h1>{outlet.name}</h1>
     {outlet.tagline && <p className="outlet-tagline">{outlet.tagline}</p>}

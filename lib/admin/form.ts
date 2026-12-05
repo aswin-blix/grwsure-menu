@@ -1,6 +1,7 @@
 import "server-only";
 import { unstable_rethrow } from "next/navigation";
 import { isValidSlug, parseMoney } from "../admin-fields.mjs";
+import { LANGUAGES, type LanguageCode } from "../guest-menu.mjs";
 import { AdminError } from "./auth";
 
 /** What an admin form shows after its action runs. */
@@ -87,6 +88,23 @@ export function date(form: FormData, name: string): string | null {
   if (!value) return null;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(value))) throw new AdminError("Please enter dates as day, month and year.");
   return value;
+}
+
+/**
+ * Translations typed by the owner, from fields named "<field>_<language>" such as
+ * "name_ta". Blank fields are left out; the guest then sees the English text.
+ */
+export function translations<F extends string>(form: FormData, fields: Record<F, { max: number; label: string }>) {
+  const result: Partial<Record<LanguageCode, Partial<Record<F, string>>>> = {};
+  for (const language of LANGUAGES) {
+    const entry: Partial<Record<F, string>> = {};
+    for (const [field, rule] of Object.entries(fields) as [F, { max: number; label: string }][]) {
+      const value = text(form, `${field}_${language.code}`, { max: rule.max, label: `the ${language.english} ${rule.label}` });
+      if (value) entry[field] = value;
+    }
+    if (Object.keys(entry).length) result[language.code] = entry;
+  }
+  return result;
 }
 
 export function lines(form: FormData, name: string, max = 20): string[] {

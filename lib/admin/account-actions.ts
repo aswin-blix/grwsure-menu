@@ -5,12 +5,12 @@ import { slugify } from "../admin-fields.mjs";
 import type { Database } from "../supabase/database.types";
 import { serviceClient } from "../supabase/server";
 import { AdminError, authoriseAccount, authoriseStaff, isUuid } from "./auth";
-import { attempt, check, id, oneOf, slug, text, type ActionState } from "./form";
+import { attempt, check, date, id, oneOf, slug, text, type ActionState } from "./form";
 import { invalidateOutlets } from "./invalidate";
 import { insertQr } from "./qr";
 
 const KINDS = ["restaurant", "hotel"] as const;
-const STATUSES = ["trial", "active", "suspended"] as const;
+const STATUSES = ["trial", "active", "suspended", "cancelled"] as const;
 const ROLES = ["owner", "manager"] as const;
 
 function reviewUrl(form: FormData): string | null {
@@ -83,15 +83,53 @@ export async function updateAccount(accountId: string, _state: ActionState, form
   return attempt(async () => {
     const { db } = await authoriseStaff();
     const session = await authoriseAccount(accountId);
+    const status = oneOf(form, "status", STATUSES, "a status");
     check(await db.from("accounts").update({
       name: text(form, "name", { required: true, label: "the name", max: 120 }),
       kind: oneOf(form, "kind", KINDS, "restaurant or hotel"),
-      status: oneOf(form, "status", STATUSES, "a status"),
+      status,
       plan_id: id(form, "plan"),
+      paid_until: date(form, "paid_until"),
+      billing_note: text(form, "billing_note", { max: 500, label: "the billing note" }),
     }).eq("id", session.account.id));
-    // Plan and status decide whether guests see feedback.
+    // Plan and status decide whether guests see feedback, and whether the menus are online.
+    invalidateOutlets(session.account.outlets.map(o => o.slug));
+    if (status === "cancelled" && session.account.status !== "cancelled") return "Saved. This customer is offline: guests now see \"Menu not available\".";
+    if (status !== "cancelled" && session.account.status === "cancelled") return "Saved. The menus are back online.";
+  });
+}
+
+/**
+ * Deletes a customer for good: account, venues, menus, QR codes, feedback, guest list and
+ * dish photos. Only for cancelled customers, and only when staff type the name to confirm.
+ */
+export async function deleteAccount(accountId: string, _state: ActionState, form: FormData): Promise<ActionState> {
+  const result = await attempt(async () => {
+    const { db } = await authoriseStaff();
+    const session = await authoriseAccount(accountId);
+    if (session.account.status !== "cancelled") throw new AdminError("Set the status to Cancelled and save first. Deleting is only for customers who have left.");
+    if (session.account.outlets.some(o => o.is_demo)) throw new AdminError("The demo restaurant can't be deleted.");
+    if (text(form, "confirm_name", { max: 120 }) !== session.account.name) throw new AdminError(`Please type the customer's name exactly ("${session.account.name}") to confirm.`);
+    await removeAccountFiles(session.account.id);
+    check(await db.from("accounts").delete().eq("id", session.account.id));
     invalidateOutlets(session.account.outlets.map(o => o.slug));
   });
+  if (result?.error) return result;
+  redirect("/admin/?deleted=1");
+}
+
+/** Dish photos and logos live under <account>/<dish or venue>/ in storage; SQL cannot remove them. */
+async function removeAccountFiles(accountId: string) {
+  const bucket = serviceClient().storage.from("dish-photos");
+  const { data: folders, error } = await bucket.list(accountId, { limit: 1000 });
+  if (error) throw new AdminError("The customer's photos could not be removed, so nothing was deleted. Please try again.");
+  for (const folder of folders ?? []) {
+    const { data: files } = await bucket.list(`${accountId}/${folder.name}`, { limit: 1000 });
+    if (files?.length) {
+      const removed = await bucket.remove(files.map(file => `${accountId}/${folder.name}/${file.name}`));
+      if (removed.error) throw new AdminError("The customer's photos could not be removed, so nothing was deleted. Please try again.");
+    }
+  }
 }
 
 export async function createOutlet(accountId: string, _state: ActionState, form: FormData): Promise<ActionState> {
@@ -116,6 +154,7 @@ export async function updateOutlet(accountId: string, outletId: string, _state: 
     const changes: Database["public"]["Tables"]["outlets"]["Update"] = {
       name: text(form, "name", { required: true, label: "the venue name", max: 120 }),
       tagline: text(form, "tagline", { max: 160, label: "the tagline" }),
+      price_note: text(form, "price_note", { max: 200, label: "the price note" }),
       google_review_url: reviewUrl(form),
     };
     const newSlug = text(form, "slug", { max: 60 });

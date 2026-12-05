@@ -250,6 +250,174 @@ try {
   await expect(guestPage.locator(".restaurant-dish").filter({ hasText: "Chicken 65" })).toContainText("₹1,190.5");
   await guestPage.close();
 
+  // ---- Menu tools: many dishes at once, sizes, labels, translations, moving -----------
+  const menuEditor = page.url();
+  const dishCount = () => Number(sql(`select count(*) from public.dishes where account_id = '${accountId}' and deleted_at is null`));
+  await open("Add many dishes at once");
+  const bulk = page.locator("details:has(> summary:has-text('Add many dishes at once')) form");
+  // One bad line: nothing is added, the text stays and the line is named.
+  await bulk.locator("textarea[name=dishes]").fill("Biryani:\nChicken Biryani | Half 180 / Full 320 | non-veg\nMutton Biryani | lots | non-veg");
+  await bulk.getByRole("button", { name: "Add dishes" }).click();
+  await expect(bulk.getByRole("alert")).toContainText("Line 3");
+  await expect(bulk.locator("textarea[name=dishes]")).toHaveValue(/Mutton Biryani \| lots/);
+  assert.equal(dishCount(), 2, "a refused list adds nothing");
+  assert.equal(sql(`select count(*) from public.categories where account_id = '${accountId}' and name = 'Biryani'`), "0", "nor its categories");
+  await bulk.locator("textarea[name=dishes]").fill("Biryani:\nChicken Biryani | Half 180 / Full 320 | non-veg | Slow-cooked\nEgg Biryani | 160 | egg\nVeg Biryani | 150 | veg");
+  await bulk.getByRole("button", { name: "Add dishes" }).click();
+  await expect(bulk.getByRole("status")).toContainText("Added 3 dishes and 1 new category");
+  await expect(page.getByRole("heading", { name: "Biryani" })).toBeVisible();
+  assert.equal(dishCount(), 5);
+  assert.equal(sql(`select options::text from public.dishes where account_id = '${accountId}' and name = 'Chicken Biryani'`), '[{"label": "Half", "price": 180}, {"label": "Full", "price": 320}]');
+  // A dish already on the menu is refused rather than doubled.
+  await open("Add many dishes at once");
+  await bulk.locator("textarea[name=dishes]").fill("Biryani:\nVeg Biryani | 150 | veg");
+  await bulk.getByRole("button", { name: "Add dishes" }).click();
+  await expect(bulk.getByRole("alert")).toContainText("Already on this menu: Veg Biryani");
+  assert.equal(dishCount(), 5);
+
+  await open("Edit Chicken 65");
+  const chicken = page.locator("details:has(> summary:text('Edit Chicken 65')) form").first();
+  await chicken.getByLabel("Spicy", { exact: true }).check();
+  await chicken.locator("details.admin-subsection:has(> summary:has-text('Translations'))").evaluate(d => { d.open = true; });
+  await chicken.getByLabel("Name in Tamil").fill("சிக்கன் 65");
+  await chicken.getByLabel("Category").selectOption({ label: "Biryani" });
+  await chicken.getByRole("button", { name: "Save dish" }).click();
+  // The page goes to the dish in its new category, marked "Moved here".
+  await expect(page).toHaveURL(/\?moved=[0-9a-f-]{36}#dish-/);
+  await expect(page.locator(".admin-category").filter({ has: page.getByRole("heading", { name: "Biryani" }) }).locator(".admin-dish").filter({ hasText: "Chicken 65" })).toContainText("Moved here");
+  assert.equal(sql(`select c.name || '|' || array_to_string(d.tags, ',') || '|' || (d.translations #>> '{ta,name}') from public.dishes d join public.categories c on c.id = d.category_id where d.account_id = '${accountId}' and d.name = 'Chicken 65'`), "Biryani|spicy|சிக்கன் 65");
+  // Bad sizes are explained.
+  await open("Edit Egg Biryani");
+  const egg = page.locator("details:has(> summary:text('Edit Egg Biryani')) form").first();
+  await egg.locator("details.admin-subsection:has(> summary:has-text('Sizes'))").evaluate(d => { d.open = true; });
+  await egg.getByLabel("Sizes").fill("Half |");
+  await egg.getByRole("button", { name: "Save dish" }).click();
+  await expect(egg.getByRole("alert")).toContainText('give "Half" a price');
+
+  // ---- Venue: price note and logo show to guests at once ---------------------------------
+  await page.goto(`/admin/${accountId}/settings/`);
+  await page.getByLabel("Price note").fill("Prices exclude 5% GST");
+  await page.getByRole("button", { name: "Save venue" }).click();
+  await expect(page.locator(".admin-message").filter({ hasText: "Saved" })).toBeVisible();
+  const logoImage = new PNG({ width: 900, height: 900 });
+  for (let i = 0; i < logoImage.data.length; i += 4) { logoImage.data[i] = 32; logoImage.data[i + 1] = 79; logoImage.data[i + 2] = 62; logoImage.data[i + 3] = (i / 4) % 900 < 450 ? 255 : 0; }
+  await page.locator(".admin-photo input[type=file]").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: PNG.sync.write(logoImage) });
+  await page.getByRole("button", { name: "Save logo" }).click();
+  await expect(page.locator(".admin-photo").getByRole("status")).toContainText("Logo saved");
+  const logoPath = sql(`select logo_path from public.outlets where account_id = '${accountId}'`);
+  assert.match(logoPath, new RegExp(`^${accountId}/[0-9a-f-]{36}/logo-[0-9a-f]{12}\\.(webp|png)$`), "logo stored in the account folder");
+  await fits("Settings with logo");
+
+  // ---- Publish; the guest picks Tamil, sees sizes, labels, price note and logo ------------
+  await page.goto(menuEditor);
+  await page.getByRole("button", { name: "Publish" }).click();
+  await expect(page.getByText("Guests see this menu as it is now.")).toBeVisible();
+  guestPage = await guest(`/${SLUG}/menu/`);
+  await expect(guestPage.locator(".restaurant-logo")).toHaveAttribute("src", new RegExp(logoPath.replace(/[.]/g, "\\.") + "$"));
+  await expect(guestPage.locator(".price-note")).toHaveText("Prices exclude 5% GST");
+  const biryani = guestPage.locator(".restaurant-dish").filter({ hasText: "Chicken Biryani" });
+  await expect(biryani).toContainText("Half ₹180 · Full ₹320");
+  await expect(guestPage.locator(".restaurant-dish").filter({ hasText: "Egg Biryani" }).locator(".dish-tag")).toHaveText("Contains egg");
+  await guestPage.getByLabel("Vegetarian only").check();
+  await expect(guestPage.locator(".restaurant-dish").filter({ hasText: "Egg Biryani" })).toHaveCount(0); // egg is not vegetarian
+  await expect(guestPage.locator(".restaurant-dish").filter({ hasText: "Veg Biryani" })).toHaveCount(1);
+  await guestPage.getByLabel("Vegetarian only").uncheck();
+  await guestPage.getByRole("button", { name: /Tamil/ }).click();
+  const tamil = guestPage.locator(".restaurant-dish").filter({ hasText: "சிக்கன் 65" });
+  await expect(tamil.locator("h3 [lang=ta]")).toHaveText("சிக்கன் 65");
+  await expect(tamil.locator(".dish-english")).toHaveText("Chicken 65"); // English name kept for ordering
+  await expect(tamil.locator(".dish-tag")).toHaveText("Spicy");
+  await guestPage.reload();
+  await expect(guestPage.getByRole("button", { name: /Tamil/ })).toHaveAttribute("aria-pressed", "true"); // remembered
+  await guestPage.getByRole("button", { name: "English" }).click();
+  await expect(guestPage.locator(".restaurant-dish h3").filter({ hasText: "Chicken 65" })).toHaveCount(1);
+  assert.equal(await guestPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "guest menu with sizes fits a phone");
+  await guestPage.close();
+
+  // ---- Daily hours decide the venue's menu list; the menu's own link keeps working -------
+  const hourNow = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", hourCycle: "h23" }).format(new Date()));
+  const at = h => String(h % 24).padStart(2, "0") + ":00";
+  await open("Menu details");
+  await page.getByLabel("Daily from").fill(at(hourNow + 2));
+  await page.getByLabel("Daily until").fill(at(hourNow + 3));
+  await page.getByRole("button", { name: "Save details" }).click();
+  await expect(page.locator("details:has(> summary:has-text('Menu details')) .admin-message")).toContainText("Saved");
+  guestPage = await guest(`/${SLUG}/`);
+  await expect(guestPage.getByText("The menu will be available here soon.")).toBeVisible();
+  await guestPage.goto(`/${SLUG}/menu/`);
+  await expect(guestPage.locator(".restaurant-dish").first()).toBeVisible();
+  await guestPage.close();
+  await open("Menu details");
+  await page.getByLabel("Daily until").fill("");
+  await page.getByRole("button", { name: "Save details" }).click();
+  await expect(page.locator("details:has(> summary:has-text('Menu details')) .admin-message")).toContainText("both daily times");
+  await page.getByLabel("Daily from").fill("");
+  await page.getByRole("button", { name: "Save details" }).click();
+  await expect(page.locator("details:has(> summary:has-text('Menu details')) .admin-message")).toContainText("Saved");
+  guestPage = await guest(`/${SLUG}/`);
+  await expect(guestPage.getByRole("link", { name: /Menu/ })).toBeVisible();
+  await guestPage.close();
+
+  // ---- Copy the menu as a draft ------------------------------------------------------------
+  await open("Copy this menu");
+  await page.getByLabel("Title of the copy").fill("Admin Test Copy");
+  await page.getByRole("button", { name: "Make a copy" }).click();
+  await expect(page.getByText("This is a copy, saved as a draft.")).toBeVisible();
+  await expect(page.locator(".admin-dish:visible")).toHaveCount(5); // the previous page stays hidden in the document
+  assert.equal(sql(`select count(*) from public.menus where account_id = '${accountId}' and slug = 'admin-test-copy' and published_version_id is null`), "1");
+
+  // ---- Billing: overdue customers are listed; cancelling takes the menus offline ----------
+  await page.goto(`/admin/${accountId}/settings/`);
+  await page.getByLabel("Paid until").fill("2026-01-31");
+  await page.getByLabel("Billing note").fill("Monthly, UPI");
+  await page.getByLabel("Status").selectOption("active");
+  await page.getByRole("button", { name: "Save account" }).click();
+  await expect(page.locator("#account-heading ~ form .admin-message")).toHaveText("Saved.");
+  await page.goto("/admin/");
+  await expect(page.getByRole("region", { name: "Payments to follow up" })).toContainText("Admin Test Bistro");
+  await page.goto(`/admin/${accountId}/settings/`);
+  await page.getByLabel("Status").selectOption("cancelled");
+  await page.getByRole("button", { name: "Save account" }).click();
+  await expect(page.locator(".admin-message").filter({ hasText: "offline" })).toBeVisible();
+  guestPage = await guest(`/${SLUG}/menu/`);
+  await expect(guestPage.getByRole("heading", { name: "Menu not available" })).toBeVisible();
+  await expect(guestPage.locator(".restaurant-dish")).toHaveCount(0);
+  await guestPage.goto(`/${SLUG}/`);
+  await expect(guestPage.getByRole("heading", { name: "Menu not available" })).toBeVisible();
+  await guestPage.close();
+  await page.getByLabel("Status").selectOption("active");
+  await page.getByRole("button", { name: "Save account" }).click();
+  await expect(page.locator(".admin-message").filter({ hasText: "back online" })).toBeVisible();
+  guestPage = await guest(`/${SLUG}/menu/`);
+  await expect(guestPage.locator(".restaurant-dish").first()).toBeVisible();
+  await guestPage.close();
+
+  // ---- Deleting a customer: only once cancelled, and only with the name typed ---------------
+  await page.goto("/admin/accounts/new/");
+  await page.getByLabel("Restaurant or hotel name").fill("Admin Test Gone");
+  await page.getByLabel("Web address").fill("admin-test-gone");
+  await page.getByRole("button", { name: "Create customer" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Admin Test Gone" })).toBeVisible();
+  const goneId = /\/admin\/([0-9a-f-]{36})\//.exec(page.url())[1];
+  await page.goto(`/admin/${goneId}/settings/`);
+  await expect(page.getByText("first set the status to Cancelled")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Delete for good" })).toHaveCount(0);
+  await page.getByLabel("Status").selectOption("cancelled");
+  await page.getByRole("button", { name: "Save account" }).click();
+  await expect(page.locator(".admin-message").filter({ hasText: "offline" })).toBeVisible();
+  await page.reload();
+  await page.getByLabel(/to confirm/).fill("Admin Test G");
+  page.once("dialog", d => d.accept());
+  await page.getByRole("button", { name: "Delete for good" }).click();
+  await expect(page.locator(".admin-message.is-error")).toContainText("exactly");
+  await page.getByLabel(/to confirm/).fill("Admin Test Gone");
+  page.once("dialog", d => d.accept());
+  await page.getByRole("button", { name: "Delete for good" }).click();
+  await expect(page.getByText("The customer and all their data were deleted.")).toBeVisible();
+  assert.equal(sql(`select count(*) from public.accounts where id = '${goneId}'`), "0");
+  assert.equal(sql("select count(*) from public.outlets where slug = 'admin-test-gone'"), "0");
+  await page.goto(menuEditor);
+
   // ---- QR codes: scan target, counted scans, print file -----------------------------
   await page.goto(`/admin/${accountId}/qr/`);
   const code = sql(`select code from public.qr_links where account_id = '${accountId}'`);

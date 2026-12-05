@@ -1,18 +1,18 @@
 "use server";
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
-import { THEMES } from "../guest-menu.mjs";
+import { DISH_TAGS, THEMES } from "../guest-menu.mjs";
 import type { Database, Json } from "../supabase/database.types";
-import { moveId, parsePricing, slugify } from "../admin-fields.mjs";
+import { moveId, parseBulkDishes, parseOptions, parsePricing, parseTime, slugify } from "../admin-fields.mjs";
 import { AdminError, authoriseAccount } from "./auth";
-import { attempt, check, checked, date, id, money, oneOf, slug, text, type ActionState } from "./form";
+import { attempt, check, checked, date, id, money, oneOf, slug, text, translations, type ActionState } from "./form";
 import { invalidateMenu, invalidateSoldOut } from "./invalidate";
 
 type Session = Awaited<ReturnType<typeof authoriseAccount>>;
 
 /** The menu, checked to belong to this account. */
 async function ownMenu({ db, account }: Session, menuId: string) {
-  const { data } = check(await db.from("menus").select("id, slug, kind, settings, published_version_id")
+  const { data } = check(await db.from("menus").select("id, outlet_id, slug, kind, settings, published_version_id")
     .eq("id", menuId).eq("account_id", account.id).is("deleted_at", null).maybeSingle());
   if (!data) throw new AdminError("This menu no longer exists. Please reload the page.");
   return data;
@@ -77,12 +77,17 @@ export async function updateMenu(accountId: string, menuId: string, _state: Acti
         dish_ids: form.getAll("offer_dish").map(String).filter(v => /^[0-9a-f-]{36}$/.test(v)).slice(0, 10),
       } : null;
     }
+    const [shownFrom, shownUntil] = hours(form);
     const changes: Database["public"]["Tables"]["menus"]["Update"] = {
       title: text(form, "title", { required: true, label: "a title", max: 120 }),
       subtitle: text(form, "subtitle", { max: 160, label: "the subtitle" }),
       intro: text(form, "intro", { max: 600, label: "the introduction" }),
       theme: oneOf(form, "theme", THEMES as ("classic" | "christmas" | "indian" | "diwali")[], "a look"),
       starts_on: startsOn, ends_on: endsOn, settings: settings as { [key: string]: Json | undefined },
+      shown_from: shownFrom, shown_until: shownUntil,
+      translations: translations(form, {
+        title: { max: 120, label: "title" }, subtitle: { max: 160, label: "subtitle" }, intro: { max: 600, label: "introduction" },
+      }),
     };
     const newSlug = text(form, "slug", { max: 60 });
     if (newSlug && newSlug !== menu.slug) changes.slug = slug(newSlug);
@@ -91,6 +96,37 @@ export async function updateMenu(accountId: string, menuId: string, _state: Acti
     await invalidateMenu(session.db, menu.id);
     return menu.published_version_id ? "Saved. Publish to show these changes to guests." : "Saved.";
   });
+}
+
+/** Daily hours: both blank for all day, or both filled. */
+function hours(form: FormData): [string | null, string | null] {
+  const from = parseTime(form.get("shown_from")), until = parseTime(form.get("shown_until"));
+  if (from === undefined || until === undefined) throw new AdminError("Please enter times as hours and minutes, for example 07:00.");
+  if ((from === null) !== (until === null)) throw new AdminError("Please fill in both daily times, or leave both blank to show the menu all day.");
+  if (from !== null && from === until) throw new AdminError("The daily start and end times must be different.");
+  return [from, until];
+}
+
+/**
+ * Copies a menu as a new draft, in the same venue or another of the account's venues.
+ * Categories, dishes, photos, sizes, labels, translations and the offer come along;
+ * dates are left blank.
+ */
+export async function copyMenu(accountId: string, menuId: string, _state: ActionState, form: FormData): Promise<ActionState> {
+  let created = "";
+  const result = await attempt(async () => {
+    const session = await authoriseAccount(accountId);
+    const menu = await ownMenu(session, menuId);
+    const outletId = id(form, "outlet");
+    if (!session.account.outlets.some(o => o.id === outletId)) throw new AdminError("Please choose a venue.");
+    const title = text(form, "title", { required: true, label: "a title for the copy", max: 120 });
+    const address = slug(text(form, "slug", { max: 60 }) || slugify(title));
+    if (address === menu.slug && outletId === menu.outlet_id) throw new AdminError("Please choose a different web address for the copy.");
+    const { data } = check(await session.db.rpc("copy_menu", { p_menu: menu.id, p_outlet: outletId, p_title: title, p_slug: address }));
+    created = data;
+  });
+  if (result?.error) return result;
+  redirect(`/admin/${accountId}/menus/${created}/?copied=1`);
 }
 
 export async function publishMenu(accountId: string, menuId: string, _state: ActionState, _form: FormData): Promise<ActionState> {
@@ -169,7 +205,8 @@ export async function renameCategory(accountId: string, menuId: string, category
     await ownMenu(session, menuId);
     await ownCategory(session, menuId, categoryId);
     const name = text(form, "name", { required: true, label: "a category name", max: 60 });
-    check(await session.db.from("categories").update({ name }).eq("id", categoryId).eq("account_id", session.account.id));
+    const names = translations(form, { name: { max: 60, label: "category name" } });
+    check(await session.db.from("categories").update({ name, translations: names }).eq("id", categoryId).eq("account_id", session.account.id));
     refresh();
   });
 }
@@ -198,14 +235,23 @@ export async function archiveCategory(accountId: string, menuId: string, categor
 
 // ---- Dishes -------------------------------------------------------------------
 
+const TAGS = Object.keys(DISH_TAGS);
+
 function dishFields(form: FormData) {
   const veg = String(form.get("veg") ?? "");
+  const sizes = parseOptions(form.get("options"));
+  if (sizes.error) throw new AdminError(sizes.error);
+  const price = money(form, "price");
   return {
     name: text(form, "name", { required: true, label: "the dish name", max: 80 }),
     detail: text(form, "detail", { max: 240, label: "the description" }),
-    price: money(form, "price"),
+    // With sizes, each size has its own price and the single price is not shown.
+    price: sizes.options.length ? null : price,
+    options: sizes.options,
     veg: veg === "veg" ? true : veg === "nonveg" ? false : null,
+    tags: [...new Set(form.getAll("tags").map(String))].filter(tag => TAGS.includes(tag)),
     is_special: checked(form, "is_special"),
+    translations: translations(form, { name: { max: 80, label: "dish name" }, detail: { max: 240, label: "description" } }),
   };
 }
 
@@ -238,9 +284,87 @@ async function ownDish(session: Session, menuId: string, dishId: string) {
 export async function updateDish(accountId: string, menuId: string, dishId: string, _state: ActionState, form: FormData): Promise<ActionState> {
   return attempt(async () => {
     const session = await authoriseAccount(accountId);
-    await ownDish(session, menuId, dishId);
-    check(await session.db.from("dishes").update(dishFields(form)).eq("id", dishId).eq("account_id", session.account.id));
+    const dish = await ownDish(session, menuId, dishId);
+    const changes: Database["public"]["Tables"]["dishes"]["Update"] = dishFields(form);
+    // Moving to another category of the same menu: the dish goes to the end of it.
+    const target = form.get("category") ? id(form, "category") : dish.category_id;
+    if (target !== dish.category_id) {
+      await ownCategory(session, menuId, target);
+      changes.category_id = target;
+      changes.sort_order = ((await dishIds(session, target)).length + 1) * 10;
+    }
+    check(await session.db.from("dishes").update(changes).eq("id", dishId).eq("account_id", session.account.id));
+    // A moved dish re-renders in its new category, losing this form's message; take the
+    // owner to it there instead, marked "Moved here".
+    if (target !== dish.category_id) redirect(`/admin/${accountId}/menus/${menuId}/?moved=${dishId}#dish-${dishId}`);
     refresh();
+  });
+}
+
+/**
+ * Adds a pasted list of dishes (see parseBulkDishes): headings make or reuse categories,
+ * dishes before the first heading go into the chosen category. All or nothing: any
+ * problem is reported with its line number and nothing is added.
+ */
+export async function bulkAddDishes(accountId: string, menuId: string, _state: ActionState, form: FormData): Promise<ActionState> {
+  return attempt(async () => {
+    const session = await authoriseAccount(accountId);
+    const menu = await ownMenu(session, menuId);
+    const { groups, count, errors } = parseBulkDishes(text(form, "dishes", { required: true, label: "the dishes", max: 100_000 }));
+    if (errors.length) {
+      const shown = errors.slice(0, 3).map(e => e.line ? `Line ${e.line}: ${e.message}` : e.message).join(" ");
+      throw new AdminError(`Nothing was added. ${shown}${errors.length > 3 ? ` (${errors.length - 3} more problems.)` : ""}`);
+    }
+    if (!count) throw new AdminError("Please paste at least one dish.");
+    const { data: existing } = check(await session.db.from("categories").select("id, name, sort_order").eq("menu_id", menu.id)
+      .eq("account_id", session.account.id).is("deleted_at", null).order("sort_order"));
+    const chosen = String(form.get("category") ?? "");
+    const fallback = existing.find(c => c.id === chosen);
+    if (groups.some(g => g.category === null) && !fallback) {
+      throw new AdminError('Please choose a category for the dishes before the first heading, or start the list with a heading such as "Starters:".');
+    }
+
+    // Categories named in headings: reuse a matching one, or create it.
+    const created: string[] = [];
+    let nextOrder = (existing.at(-1)?.sort_order ?? 0) + 10;
+    const categoryFor = new Map<string | null, string>([[null, fallback?.id ?? ""]]);
+    for (const group of groups) {
+      if (group.category === null || categoryFor.has(group.category)) continue;
+      const match = existing.find(c => c.name.toLowerCase() === group.category!.toLowerCase());
+      if (match) { categoryFor.set(group.category, match.id); continue; }
+      const { data } = check(await session.db.from("categories").insert({ account_id: session.account.id, menu_id: menu.id, name: group.category, sort_order: nextOrder }).select("id").single());
+      nextOrder += 10;
+      created.push(data.id);
+      categoryFor.set(group.category, data.id);
+    }
+    const undo = async () => { if (created.length) await session.db.from("categories").delete().in("id", created).eq("account_id", session.account.id); };
+
+    try {
+      const ids = [...new Set(categoryFor.values())].filter(Boolean);
+      const { data: current } = check(await session.db.from("dishes").select("name, category_id, sort_order").in("category_id", ids).is("deleted_at", null));
+      const rows: Database["public"]["Tables"]["dishes"]["Insert"][] = [];
+      const clashes: string[] = [];
+      for (const group of groups) {
+        const categoryId = categoryFor.get(group.category)!;
+        const here = current.filter(d => d.category_id === categoryId);
+        let order = Math.max(0, ...here.map(d => d.sort_order)) + 10;
+        for (const dish of group.dishes) {
+          if (here.some(d => d.name.toLowerCase() === dish.name.toLowerCase()) || rows.some(r => r.category_id === categoryId && r.name.toLowerCase() === dish.name.toLowerCase())) {
+            clashes.push(dish.name);
+            continue;
+          }
+          rows.push({ ...dish, account_id: session.account.id, category_id: categoryId, sort_order: order });
+          order += 10;
+        }
+      }
+      if (clashes.length) throw new AdminError(`Nothing was added. Already on this menu: ${clashes.slice(0, 5).join(", ")}${clashes.length > 5 ? ` and ${clashes.length - 5} more` : ""}. Remove them from the list or rename them.`);
+      check(await session.db.from("dishes").insert(rows));
+    } catch (error) {
+      await undo();
+      throw error;
+    }
+    refresh();
+    return `Added ${count} ${count === 1 ? "dish" : "dishes"}${created.length ? ` and ${created.length} new ${created.length === 1 ? "category" : "categories"}` : ""}. Publish when you're ready for guests to see them.`;
   });
 }
 

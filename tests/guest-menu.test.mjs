@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
-import {computeOffer, consentText, formatPrice, normalisePhone, photoUrl, snapshotToGuestMenu} from "../lib/guest-menu.mjs";
+import {cleanTranslations, computeOffer, consentText, dishPriceText, formatPrice, localized, normalisePhone, photoUrl, snapshotToGuestMenu, withinHours} from "../lib/guest-menu.mjs";
 import {legacyEventMenu, legacyStandardMenu} from "../lib/legacy-menus.mjs";
 import {demoDishes, specials, todayOffer} from "../lib/demo-menu.mjs";
 import {eventMenus} from "../lib/event-menus.mjs";
@@ -109,4 +109,61 @@ test("dish photo paths become addresses only for storage paths and demo site ima
  const menu=snapshotToGuestMenu({outlet:{slug:"x",name:"X"},photoBase:base,snapshot:{menu:{slug:"m",title:"M"},categories:[{id:"c",name:"C",dishes:[{id:"d",name:"Dosa",image_path:stored,image_alt:"Crisp dosa"}]}]}});
  assert.equal(menu.categories[0].dishes[0].image,base+stored);
  assert.equal(menu.categories[0].dishes[0].imageAlt,"Crisp dosa");
+});
+
+test("daily hours: no hours means always; windows past midnight work",()=>{
+ assert.equal(withinHours(null,null,"03:00"),true);
+ assert.equal(withinHours("07:00","11:00","07:00"),true);
+ assert.equal(withinHours("07:00","11:00","10:59"),true);
+ assert.equal(withinHours("07:00","11:00","11:00"),false,"the end time is not included");
+ assert.equal(withinHours("07:00:00","11:00:00","06:59"),false);
+ for(const now of ["18:00","23:30","00:00","01:59"])assert.equal(withinHours("18:00","02:00",now),true,now);
+ for(const now of ["02:00","12:00","17:59"])assert.equal(withinHours("18:00","02:00",now),false,now);
+ assert.equal(withinHours("07:00",null,"03:00"),true,"half-filled hours are ignored");
+});
+
+test("translations keep only known languages and non-empty text; guests fall back to English",()=>{
+ assert.deepEqual(cleanTranslations({ta:{name:" தோசை ",detail:""},fr:{name:"Crêpe"},hi:"x",ml:{name:5}},["name","detail"]),{ta:{name:"தோசை"}});
+ assert.deepEqual(cleanTranslations(null,["name"]),{});
+ const dish={name:"Dosa",detail:"Crisp",translations:{ta:{name:"தோசை"}}};
+ assert.equal(localized(dish,"name","ta"),"தோசை");
+ assert.equal(localized(dish,"detail","ta"),"Crisp","untranslated fields stay in English");
+ assert.equal(localized(dish,"name","hi"),"Dosa");
+ assert.equal(localized(dish,"name",null),"Dosa");
+});
+
+test("dish prices show sizes when a dish has them",()=>{
+ assert.equal(dishPriceText({price:120,options:[]},"INR"),"₹120");
+ assert.equal(dishPriceText({price:null,options:[{label:"Half",price:180},{label:"Full",price:320}]},"INR"),"Half ₹180 · Full ₹320");
+ assert.equal(dishPriceText({price:null,options:[]},"INR"),"");
+});
+
+test("a snapshot carries sizes, labels, translations, the languages offered, logo and price note",()=>{
+ const base="https://project.supabase.co/storage/v1/object/public/dish-photos/";
+ const logo="a0000000-0000-0000-0000-00000000000a/a0000000-0000-0000-0000-0000000000a1/logo-abc123.png";
+ const menu=snapshotToGuestMenu({outlet:{...outlet,logo_path:logo,price_note:" Prices exclude GST "},photoBase:base,snapshot:{
+  menu:{slug:"m",title:"Lunch",translations:{hi:{title:"दोपहर"},xx:{title:"?"}}},
+  categories:[{id:"c",name:"Biryani",translations:{ta:{name:"பிரியாணி"}},dishes:[
+   {id:"d1",name:"Chicken Biryani",price:null,veg:false,options:[{label:"Half",price:"180"},{label:"Full",price:320},{label:"",price:1},{label:"Bad",price:"x"}],tags:["spicy","unknown","egg"],translations:{ml:{name:"ചിക്കൻ ബിരിയാണി"}}},
+   {id:"d2",name:"Raita",price:40,options:"nope",tags:null,translations:[]},
+  ]}],
+ }});
+ const [biryani,raita]=menu.categories[0].dishes;
+ assert.deepEqual(biryani.options,[{label:"Half",price:180},{label:"Full",price:320}],"broken sizes are dropped");
+ assert.deepEqual(biryani.tags,["egg","spicy"],"unknown labels are dropped; order follows DISH_TAGS");
+ assert.deepEqual(raita.options,[]);assert.deepEqual(raita.tags,[]);assert.deepEqual(raita.translations,{});
+ assert.deepEqual(menu.languages,["ta","ml","hi"],"every language used anywhere, in a fixed order");
+ assert.deepEqual(menu.translations,{hi:{title:"दोपहर"}});
+ assert.equal(menu.outlet.logo,base+logo);
+ assert.equal(menu.outlet.priceNote,"Prices exclude GST");
+ const plain=snapshotToGuestMenu({outlet,snapshot});
+ assert.deepEqual(plain.languages,[]);assert.equal(plain.outlet.logo,"");assert.equal(plain.outlet.priceNote,"");
+});
+
+test("the JSON demo menus have the new fields, empty",()=>{
+ const standard=legacyStandardMenu();
+ assert.deepEqual([standard.languages,standard.translations,standard.outlet.logo,standard.outlet.priceNote],[[],{},"",""]);
+ const dish=standard.categories[0].dishes[0];
+ assert.deepEqual([dish.options,dish.tags,dish.translations],[[],[],{}]);
+ assert.deepEqual(legacyEventMenu(eventMenus[0].slug).categories[0].translations,{});
 });

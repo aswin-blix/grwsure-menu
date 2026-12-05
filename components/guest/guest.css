@@ -43,3 +43,24 @@
 .outlet-menus li .outlet-arrow{grid-column:2;grid-row:1/span 2;align-self:center;font-size:20px;color:#204f3e}
 .outlet-menus footer{font-size:11px;color:#657078}
 .optout h1{font-size:clamp(32px,8vw,46px)}
+
+/* Language picker, food labels, sizes, price note and logos (menu tools, 6 December 2026). */
+.menu-languages{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:18px 0 6px}
+.menu-languages button{min-height:44px;padding:8px 16px;border-radius:24px;border:1px solid #cfc7b0;background:#fffdf6;color:#203c30;font:inherit;font-size:15px;cursor:pointer}
+.menu-languages button[aria-pressed=true]{background:#204f3e;border-color:#204f3e;color:#fff8e8}
+.menu-languages button:focus-visible{outline:2px solid #a4530c;outline-offset:2px}
+.event-languages{margin:0 0 14px}
+.dish-tags{list-style:none;display:flex;flex-wrap:wrap;gap:4px;padding:0;margin:6px 0 4px}
+.dish-tag{font-size:10px;letter-spacing:.4px;font-weight:700;text-transform:uppercase;padding:2px 7px;border-radius:10px;background:#efe9da;color:#5a4a2a;line-height:1.6}
+.dish-tag.tag-egg{background:#fbefc6;color:#6b5205}
+.dish-tag.tag-jain,.dish-tag.tag-vegan{background:#dcebdc;color:#1f5132}
+.dish-tag.tag-spicy,.dish-tag.tag-extra-spicy{background:#f6dcd2;color:#8a2b12}
+.dish-english{display:block;font-size:12px;color:#657078;margin:-2px 0 4px;font-family:var(--sans,inherit)}
+.dish-sizes{white-space:normal;text-align:right;font-size:.9em;line-height:1.35}
+.price-note{font-size:13px;color:#4e6557;margin:0 0 14px}
+.event-price-note{text-align:center}
+.restaurant-logo{display:block;width:96px;height:96px;object-fit:contain;margin:0 auto 14px;border-radius:50%;background:#fff;padding:6px;box-sizing:border-box}
+.event-venue{display:inline-flex;align-items:center;gap:8px}
+.event-logo{width:28px;height:28px;object-fit:contain;border-radius:50%;background:#fff}
+.outlet-logo{display:block;width:88px;height:88px;object-fit:contain;border-radius:50%;background:#fff;padding:6px;box-sizing:border-box;margin-bottom:18px}
+.outlet-unavailable h1{font-size:clamp(34px,9vw,52px)}

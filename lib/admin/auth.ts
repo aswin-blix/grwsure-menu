@@ -21,7 +21,11 @@ export type AdminPlan = {
 
 export type AdminAccount = {
   id: string; name: string; kind: string; status: string; plan: AdminPlan | null;
-  outlets: { id: string; slug: string; name: string; tagline: string; google_review_url: string | null; is_demo: boolean; currency: string; timezone: string }[];
+  paid_until: string | null; billing_note: string;
+  outlets: {
+    id: string; slug: string; name: string; tagline: string; google_review_url: string | null; is_demo: boolean;
+    currency: string; timezone: string; logo_path: string | null; price_note: string;
+  }[];
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -75,12 +79,13 @@ async function loadAccount(accountId: string) {
   if (!isUuid(accountId)) return { ...session, account: null };
   // Row-level security returns the account only to its members and to staff.
   const { data, error } = await session.db.from("accounts")
-    .select("id, name, kind, status, plans(id, code, name, allows_feedback, allows_guest_list, allows_monthly_report), outlets(id, slug, name, tagline, google_review_url, is_demo, currency, timezone, deleted_at)")
+    .select("id, name, kind, status, paid_until, billing_note, plans(id, code, name, allows_feedback, allows_guest_list, allows_monthly_report), outlets(id, slug, name, tagline, google_review_url, is_demo, currency, timezone, logo_path, price_note, deleted_at)")
     .eq("id", accountId).is("deleted_at", null).maybeSingle();
   if (error) throw new Error(`Could not load the restaurant: ${error.message}`);
   if (!data) return { ...session, account: null };
   const account: AdminAccount = {
     id: data.id, name: data.name, kind: data.kind, status: data.status, plan: data.plans,
+    paid_until: data.paid_until, billing_note: data.billing_note,
     outlets: data.outlets.filter(o => !o.deleted_at).sort((a, b) => a.name.localeCompare(b.name))
       .map(({ deleted_at: _deleted, ...outlet }) => outlet),
   };
@@ -115,7 +120,7 @@ export async function authoriseStaff() {
 
 /** Whether the account's plan includes a feature. Staff always see the data. */
 export function planAllows(account: AdminAccount, feature: "feedback" | "guest_list" | "monthly_report") {
-  if (account.status === "suspended" || !account.plan) return false;
+  if (account.status === "suspended" || account.status === "cancelled" || !account.plan) return false;
   return feature === "feedback" ? account.plan.allows_feedback
     : feature === "guest_list" ? account.plan.allows_guest_list
     : account.plan.allows_monthly_report;

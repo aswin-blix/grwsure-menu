@@ -13,6 +13,7 @@ How the site goes live on Vercel with a production Supabase database. Decided on
 | 4. Vercel environment variables | In progress. The owner was adding them when paused. |
 | 5. Preview | Branch preview address: `https://grwsure-menu-git-multi-r-f993c5-aswinasvin13-gmailcoms-projects.vercel.app`. It builds; needs the variables, then **Redeploy**. Still to add: a protection bypass secret for automated checks. |
 | 6–8 | Not started. |
+| New migration | **Not on production yet.** `20261206000000_menu_tools.sql` (sizes, food labels, translations, menu hours, copy menu, logo, price note, billing fields, offline accounts) was added after step 2. Push it before the preview is checked (see "Updating the database"). The site's code needs it: without it, guest pages and the admin fail. |
 
 Keys and passwords never go in chat, commits or screenshots. Keep them in your password manager, the Vercel and Supabase dashboards, and the untracked file `.env.supabase-production`.
 
@@ -30,9 +31,20 @@ In a terminal in this folder:
 ```sh
 npx supabase login                                  # opens the browser once
 npx supabase link --project-ref <project ref>       # asks for the database password
-npx supabase db push --include-seed --dry-run       # lists 4 migrations and the seed; changes nothing
+npx supabase db push --include-seed --dry-run       # lists the migrations and the seed; changes nothing
 npx supabase db push --include-seed                 # creates the tables, rules, photo bucket and the demo restaurant
 ```
+
+### Updating the database
+
+When the branch gains a migration (a new file in `supabase/migrations/`), push it before or together with the code that needs it:
+
+```sh
+npx supabase db push --dry-run    # must list only the new migration(s)
+npx supabase db push
+```
+
+Do not use `--include-seed` again: the demo restaurant already exists. Do not use `db reset` on production: it erases everything.
 
 ## 3. Sign-in settings in the Supabase dashboard
 
@@ -114,6 +126,15 @@ Delete the test customer afterwards.
 3. Check the same list on the live address.
 
 The github.io and aswinblix.dev addresses in the existing presentation QR images keep serving the old static demo.
+
+## Billing and offboarding (staff)
+
+Payments are tracked by hand. No payment provider is connected.
+
+- When a restaurant pays, open the customer in the admin, then **Settings**. Set **Paid until** and add a short **Billing note**, for example "Paid ₹999 by UPI, ref …".
+- `/admin/` lists **Payments to follow up**: active and trial customers whose paid-until date has passed or falls within 7 days. Nothing switches off automatically.
+- To take a customer offline, set its status to **Cancelled (offline)**. Guests then see "Menu not available" with the restaurant name. Data and QR codes are kept, and setting the status back to Active brings the menus back.
+- Permanent delete is in the customer's Settings, for staff only and only when the customer is cancelled. Type the name to confirm. It removes the account, its menus, feedback, guest list and uploaded photos, and cannot be undone. The demo restaurant cannot be deleted.
 
 ## Before real restaurants
 

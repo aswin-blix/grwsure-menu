@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {csvCell, fitWithin, formatPricing, isValidSlug, monthStart, moveId, parseMoney, parsePricing, randomCode, slugify, toCsv} from "../lib/admin-fields.mjs";
+import {csvCell, fitWithin, formatOptions, formatPricing, isValidSlug, monthStart, moveId, parseBulkDishes, parseMoney, parseOptions, parsePricing, parseTime, randomCode, slugify, toCsv} from "../lib/admin-fields.mjs";
 
 test("slugify makes a safe web address from a name", () => {
   assert.equal(slugify("Kaveri Kitchen, Adyar"), "kaveri-kitchen-adyar");
@@ -73,4 +73,70 @@ test("fitWithin shrinks photos to the longest side and never enlarges", () => {
   assert.deepEqual(fitWithin(800, 600, 1200), {width: 800, height: 600});
   assert.deepEqual(fitWithin(10000, 10, 1200), {width: 1200, height: 1});
   assert.deepEqual(fitWithin(0, 600, 1200), {width: 0, height: 0});
+});
+
+test("dish sizes read one per line or separated by slashes, and round-trip", () => {
+  assert.deepEqual(parseOptions("Half | 180\nFull | 320"), {options: [{label: "Half", price: 180}, {label: "Full", price: 320}], error: null});
+  assert.deepEqual(parseOptions("Half 180 / Full ₹320.50").options, [{label: "Half", price: 180}, {label: "Full", price: 320.5}]);
+  assert.deepEqual(parseOptions("Small Rs. 99").options, [{label: "Small", price: 99}]);
+  assert.deepEqual(parseOptions(""), {options: [], error: null});
+  assert.deepEqual(parseOptions(formatOptions([{label: "Quarter", price: 120}, {label: "Full", price: 400}])).options, [{label: "Quarter", price: 120}, {label: "Full", price: 400}]);
+  assert.equal(formatOptions(null), "");
+});
+
+test("dish sizes refuse missing names, missing prices, duplicates and too many", () => {
+  assert.match(parseOptions("180").error, /name each size/);
+  assert.match(parseOptions("Half |").error, /give "Half" a price/);
+  assert.match(parseOptions("Half | abc").error, /give "Half" a price/);
+  assert.match(parseOptions("Half 1\nhalf 2").error, /listed twice/);
+  assert.match(parseOptions("a 1/b 2/c 3/d 4/e 5/f 6/g 7").error, /at most 6/);
+  assert.match(parseOptions("x".repeat(31) + " | 5").error, /under 30/);
+});
+
+test("pasted dishes: headings make categories, cells split on | or tabs", () => {
+  const result = parseBulkDishes([
+    "Paneer Tikka | 220 | veg | Grilled cottage cheese",
+    "",
+    "Biryani:",
+    "Chicken Biryani | Half 180 / Full 320 | non-veg",
+    "Egg Biryani | 160 | Egg",
+    "# Drinks",
+    "Filter Coffee\t40\tv\tStrong, with chicory",
+    "Lime Soda",
+  ].join("\n"));
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.count, 5);
+  assert.deepEqual(result.groups.map(g => g.category), [null, "Biryani", "Drinks"]);
+  assert.deepEqual(result.groups[0].dishes[0], {name: "Paneer Tikka", detail: "Grilled cottage cheese", price: 220, options: [], veg: true, tags: []});
+  assert.deepEqual(result.groups[1].dishes[0].options, [{label: "Half", price: 180}, {label: "Full", price: 320}]);
+  assert.equal(result.groups[1].dishes[0].price, null);
+  assert.deepEqual([result.groups[1].dishes[1].veg, result.groups[1].dishes[1].tags], [false, ["egg"]]);
+  assert.deepEqual(result.groups[2].dishes[0], {name: "Filter Coffee", detail: "Strong, with chicory", price: 40, options: [], veg: true, tags: []});
+  assert.deepEqual(result.groups[2].dishes[1], {name: "Lime Soda", detail: "", price: null, options: [], veg: null, tags: []});
+});
+
+test("pasted dishes: a repeated heading adds to the same category; a spreadsheet header row is skipped", () => {
+  const result = parseBulkDishes("Name\tPrice\tType\tDescription\nStarters:\nGobi 65 | 150\nMains:\nDal | 120\nstarters:\nChilli Gobi | 160");
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(result.groups.map(g => [g.category, g.dishes.map(d => d.name)]), [["Starters", ["Gobi 65", "Chilli Gobi"]], ["Mains", ["Dal"]]]);
+});
+
+test("pasted dishes: every problem is reported with its line number", () => {
+  const result = parseBulkDishes("Starters:\n | 100\nGobi 65 | cheap\nGobi | 10 | fish\nDal | 50\ndal | 60\n:\n" + "x".repeat(81));
+  assert.deepEqual(result.errors.map(e => e.line), [2, 3, 4, 6, 7, 8]);
+  assert.match(result.errors[1].message, /price of "Gobi 65"/);
+  assert.match(result.errors[2].message, /veg, non-veg, egg or blank/);
+  assert.match(result.errors[3].message, /listed twice/);
+  assert.equal(result.count, 1, "only valid lines are counted");
+  const many = parseBulkDishes(Array.from({length: 301}, (_, i) => `Dish ${i} | 10`).join("\n"));
+  assert.match(many.errors[0].message, /at most 300/);
+  assert.deepEqual(parseBulkDishes(""), {groups: [], count: 0, errors: []});
+});
+
+test("parseTime accepts 24-hour times and rejects the rest", () => {
+  assert.equal(parseTime("07:00"), "07:00");
+  assert.equal(parseTime("23:59:00"), "23:59");
+  assert.equal(parseTime(""), null);
+  assert.equal(parseTime(null), null);
+  for (const bad of ["24:00", "7:00", "12:60", "noon", "07-00"]) assert.equal(parseTime(bad), undefined, bad);
 });

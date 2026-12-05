@@ -7,14 +7,14 @@ export type Database = {
           Tables: {
             "accounts": {
                   Row: {
-                    "created_at": string,"deleted_at": string | null,"id": string,"kind": string,"name": string,"plan_id": string | null,"status": string,"updated_at": string
+                    "billing_note": string,"created_at": string,"deleted_at": string | null,"id": string,"kind": string,"name": string,"paid_until": string | null,"plan_id": string | null,"status": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"deleted_at"?: string | null,"id"?: string,"kind"?: string,"name": string,"plan_id"?: string | null,"status"?: string,"updated_at"?: string
+                    "billing_note"?: string,"created_at"?: string,"deleted_at"?: string | null,"id"?: string,"kind"?: string,"name": string,"paid_until"?: string | null,"plan_id"?: string | null,"status"?: string,"updated_at"?: string
                   }
                   Update: {
-                    "created_at"?: string,"deleted_at"?: string | null,"id"?: string,"kind"?: string,"name"?: string,"plan_id"?: string | null,"status"?: string,"updated_at"?: string
+                    "billing_note"?: string,"created_at"?: string,"deleted_at"?: string | null,"id"?: string,"kind"?: string,"name"?: string,"paid_until"?: string | null,"plan_id"?: string | null,"status"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -41,14 +41,14 @@ isOneToOne: false
                   ]
                 },"categories": {
                   Row: {
-                    "account_id": string,"created_at": string,"deleted_at": string | null,"id": string,"menu_id": string,"name": string,"sort_order": number,"updated_at": string
+                    "account_id": string,"created_at": string,"deleted_at": string | null,"id": string,"menu_id": string,"name": string,"sort_order": number,"translations": NonNullable<Json>,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "account_id": string,"created_at"?: string,"deleted_at"?: string | null,"id"?: string,"menu_id": string,"name": string,"sort_order"?: number,"updated_at"?: string
+                    "account_id": string,"created_at"?: string,"deleted_at"?: string | null,"id"?: string,"menu_id": string,"name": string,"sort_order"?: number,"translations"?: NonNullable<Json>,"updated_at"?: string
                   }
                   Update: {
-                    "account_id"?: string,"created_at"?: string,"deleted_at"?: string | null,"id"?: string,"menu_id"?: string,"name"?: string,"sort_order"?: number,"updated_at"?: string
+                    "account_id"?: string,"created_at"?: string,"deleted_at"?: string | null,"id"?: string,"menu_id"?: string,"name"?: string,"sort_order"?: number,"translations"?: NonNullable<Json>,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -61,14 +61,14 @@ isOneToOne: false
                   ]
                 },"dishes": {
                   Row: {
-                    "account_id": string,"category_id": string,"created_at": string,"deleted_at": string | null,"detail": string,"id": string,"image_alt": string,"image_path": string | null,"is_special": boolean,"name": string,"price": number | null,"sort_order": number,"updated_at": string,"veg": boolean | null
+                    "account_id": string,"category_id": string,"created_at": string,"deleted_at": string | null,"detail": string,"id": string,"image_alt": string,"image_path": string | null,"is_special": boolean,"name": string,"options": NonNullable<Json>,"price": number | null,"sort_order": number,"tags": (string)[],"translations": NonNullable<Json>,"updated_at": string,"veg": boolean | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "account_id": string,"category_id": string,"created_at"?: string,"deleted_at"?: string | null,"detail"?: string,"id"?: string,"image_alt"?: string,"image_path"?: string | null,"is_special"?: boolean,"name": string,"price"?: number | null,"sort_order"?: number,"updated_at"?: string,"veg"?: boolean | null
+                    "account_id": string,"category_id": string,"created_at"?: string,"deleted_at"?: string | null,"detail"?: string,"id"?: string,"image_alt"?: string,"image_path"?: string | null,"is_special"?: boolean,"name": string,"options"?: NonNullable<Json>,"price"?: number | null,"sort_order"?: number,"tags"?: (string)[],"translations"?: NonNullable<Json>,"updated_at"?: string,"veg"?: boolean | null
                   }
                   Update: {
-                    "account_id"?: string,"category_id"?: string,"created_at"?: string,"deleted_at"?: string | null,"detail"?: string,"id"?: string,"image_alt"?: string,"image_path"?: string | null,"is_special"?: boolean,"name"?: string,"price"?: number | null,"sort_order"?: number,"updated_at"?: string,"veg"?: boolean | null
+                    "account_id"?: string,"category_id"?: string,"created_at"?: string,"deleted_at"?: string | null,"detail"?: string,"id"?: string,"image_alt"?: string,"image_path"?: string | null,"is_special"?: boolean,"name"?: string,"options"?: NonNullable<Json>,"price"?: number | null,"sort_order"?: number,"tags"?: (string)[],"translations"?: NonNullable<Json>,"updated_at"?: string,"veg"?: boolean | null
                   }
                   Relationships: [
                     {
@@ -205,14 +205,14 @@ isOneToOne: false
                   ]
                 },"menus": {
                   Row: {
-                    "account_id": string,"created_at": string,"deleted_at": string | null,"ends_on": string | null,"id": string,"intro": string,"kind": string,"outlet_id": string,"published_version_id": string | null,"settings": NonNullable<Json>,"slug": string,"starts_on": string | null,"subtitle": string,"theme": string,"title": string,"updated_at": string
+                    "account_id": string,"created_at": string,"deleted_at": string | null,"ends_on": string | null,"id": string,"intro": string,"kind": string,"outlet_id": string,"published_version_id": string | null,"settings": NonNullable<Json>,"shown_from": string | null,"shown_until": string | null,"slug": string,"starts_on": string | null,"subtitle": string,"theme": string,"title": string,"translations": NonNullable<Json>,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "account_id": string,"created_at"?: string,"deleted_at"?: string | null,"ends_on"?: string | null,"id"?: string,"intro"?: string,"kind"?: string,"outlet_id": string,"published_version_id"?: string | null,"settings"?: NonNullable<Json>,"slug": string,"starts_on"?: string | null,"subtitle"?: string,"theme"?: string,"title": string,"updated_at"?: string
+                    "account_id": string,"created_at"?: string,"deleted_at"?: string | null,"ends_on"?: string | null,"id"?: string,"intro"?: string,"kind"?: string,"outlet_id": string,"published_version_id"?: string | null,"settings"?: NonNullable<Json>,"shown_from"?: string | null,"shown_until"?: string | null,"slug": string,"starts_on"?: string | null,"subtitle"?: string,"theme"?: string,"title": string,"translations"?: NonNullable<Json>,"updated_at"?: string
                   }
                   Update: {
-                    "account_id"?: string,"created_at"?: string,"deleted_at"?: string | null,"ends_on"?: string | null,"id"?: string,"intro"?: string,"kind"?: string,"outlet_id"?: string,"published_version_id"?: string | null,"settings"?: NonNullable<Json>,"slug"?: string,"starts_on"?: string | null,"subtitle"?: string,"theme"?: string,"title"?: string,"updated_at"?: string
+                    "account_id"?: string,"created_at"?: string,"deleted_at"?: string | null,"ends_on"?: string | null,"id"?: string,"intro"?: string,"kind"?: string,"outlet_id"?: string,"published_version_id"?: string | null,"settings"?: NonNullable<Json>,"shown_from"?: string | null,"shown_until"?: string | null,"slug"?: string,"starts_on"?: string | null,"subtitle"?: string,"theme"?: string,"title"?: string,"translations"?: NonNullable<Json>,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -257,14 +257,14 @@ isOneToOne: false
                   ]
                 },"outlets": {
                   Row: {
-                    "account_id": string,"created_at": string,"currency": string,"deleted_at": string | null,"google_review_url": string | null,"id": string,"is_demo": boolean,"logo_path": string | null,"name": string,"slug": string,"tagline": string,"timezone": string,"updated_at": string
+                    "account_id": string,"created_at": string,"currency": string,"deleted_at": string | null,"google_review_url": string | null,"id": string,"is_demo": boolean,"logo_path": string | null,"name": string,"price_note": string,"slug": string,"tagline": string,"timezone": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "account_id": string,"created_at"?: string,"currency"?: string,"deleted_at"?: string | null,"google_review_url"?: string | null,"id"?: string,"is_demo"?: boolean,"logo_path"?: string | null,"name": string,"slug": string,"tagline"?: string,"timezone"?: string,"updated_at"?: string
+                    "account_id": string,"created_at"?: string,"currency"?: string,"deleted_at"?: string | null,"google_review_url"?: string | null,"id"?: string,"is_demo"?: boolean,"logo_path"?: string | null,"name": string,"price_note"?: string,"slug": string,"tagline"?: string,"timezone"?: string,"updated_at"?: string
                   }
                   Update: {
-                    "account_id"?: string,"created_at"?: string,"currency"?: string,"deleted_at"?: string | null,"google_review_url"?: string | null,"id"?: string,"is_demo"?: boolean,"logo_path"?: string | null,"name"?: string,"slug"?: string,"tagline"?: string,"timezone"?: string,"updated_at"?: string
+                    "account_id"?: string,"created_at"?: string,"currency"?: string,"deleted_at"?: string | null,"google_review_url"?: string | null,"id"?: string,"is_demo"?: boolean,"logo_path"?: string | null,"name"?: string,"price_note"?: string,"slug"?: string,"tagline"?: string,"timezone"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -375,7 +375,10 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "menu_dish_ratings":
+            "copy_menu":
+{ Args: { "p_menu": string,"p_outlet": string,"p_slug": string,"p_title": string }; Returns: string
+                           },
+"menu_dish_ratings":
 { Args: { "p_menu": string }; Returns: {
               "average": number,"dish_id": string,"ratings": number
             }[]
@@ -390,7 +393,7 @@ isOneToOne: false
                            },
 "outlet_features":
 { Args: { "p_slug": string }; Returns: {
-              "feedback": boolean,"guest_list": boolean
+              "feedback": boolean,"guest_list": boolean,"online": boolean
             }[]
                            },
 "publish_menu":

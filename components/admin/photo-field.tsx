@@ -15,20 +15,25 @@ function encode(canvas: HTMLCanvasElement, type: string, quality: number) {
  * browser can make it (JPEG otherwise), usually 100–300 KB. Keeps uploads quick on mobile
  * data and the guest menu light.
  */
-async function shrink(file: File): Promise<Blob> {
+async function shrink(file: File, longestSide = LONGEST_SIDE, transparent = false): Promise<Blob> {
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
   } catch {
     throw new Error("This photo couldn't be read. Please choose a JPEG or PNG photo.");
   }
-  const { width, height } = fitWithin(bitmap.width, bitmap.height, LONGEST_SIDE);
+  const { width, height } = fitWithin(bitmap.width, bitmap.height, longestSide);
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
-  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, width, height);
+  const context = canvas.getContext("2d")!;
+  context.drawImage(bitmap, 0, 0, width, height);
   bitmap.close();
-  for (const [type, quality] of [["image/webp", 0.82], ["image/jpeg", 0.85], ["image/jpeg", 0.7]] as const) {
+  // Logos keep a transparent background: WebP or PNG. Photos: WebP, else JPEG.
+  const formats = transparent
+    ? [["image/webp", 0.9], ["image/png", 1]] as const
+    : [["image/webp", 0.82], ["image/jpeg", 0.85], ["image/jpeg", 0.7]] as const;
+  for (const [type, quality] of formats) {
     const blob = await encode(canvas, type, quality);
     // Some browsers quietly return PNG when they can't make WebP; try the next format then.
     if (blob && blob.type === type && blob.size <= MAX_BYTES) return blob;
@@ -36,9 +41,11 @@ async function shrink(file: File): Promise<Blob> {
   throw new Error("This photo is too large even after resizing. Please choose another.");
 }
 
-export function PhotoField({ action, dishName, currentUrl, currentAlt }: {
+export function PhotoField({ action, dishName, currentUrl, currentAlt, logo = false }: {
   action: (state: ActionState, form: FormData) => Promise<ActionState>;
   dishName: string; currentUrl: string; currentAlt: string;
+  /** A venue logo: smaller, keeps transparency, no description field. */
+  logo?: boolean;
 }) {
   const [state, run, pending] = useActionState(action, null);
   const [preparing, setPreparing] = useState(false);
@@ -62,15 +69,15 @@ export function PhotoField({ action, dishName, currentUrl, currentAlt }: {
         const file = data.get("photo");
         if (!(file instanceof File) || file.size === 0) {
           // Without a new file, an existing photo's description can still be saved.
-          if (!currentUrl) { setProblem("Please choose a photo."); return; }
+          if (!currentUrl || logo) { setProblem(logo ? "Please choose a logo." : "Please choose a photo."); return; }
           data.delete("photo");
           startTransition(() => run(data));
           return;
         }
         setPreparing(true);
         try {
-          const blob = await shrink(file);
-          data.set("photo", blob, blob.type === "image/webp" ? "photo.webp" : "photo.jpg");
+          const blob = await shrink(file, logo ? 600 : LONGEST_SIDE, logo);
+          data.set("photo", blob, blob.type === "image/webp" ? "photo.webp" : blob.type === "image/png" ? "photo.png" : "photo.jpg");
           startTransition(() => run(data));
         } catch (reason) {
           setProblem(reason instanceof Error ? reason.message : "This photo couldn't be prepared.");
@@ -79,11 +86,11 @@ export function PhotoField({ action, dishName, currentUrl, currentAlt }: {
         }
       }}>
       <div className="admin-photo-frame">
-        {shown ? <img src={shown} alt={preview ? `New photo for ${dishName}` : currentAlt || dishName} /> : <span>No photo yet</span>}
+        {shown ? <img src={shown} alt={preview ? `New ${logo ? "logo" : "photo"} for ${dishName}` : currentAlt || dishName} style={logo ? { objectFit: "contain" } : undefined} /> : <span>{logo ? "No logo yet" : "No photo yet"}</span>}
       </div>
       <div className="admin-photo-controls">
-        <label className="admin-field">{currentUrl ? "Replace photo" : "Add a photo"}
-          <small>A clear, well-lit photo works best. It is resized on your phone before upload.</small>
+        <label className="admin-field">{logo ? (currentUrl ? "Replace logo" : "Add a logo") : currentUrl ? "Replace photo" : "Add a photo"}
+          <small>{logo ? "A square image with a plain or transparent background works best." : "A clear, well-lit photo works best."} It is resized on your phone before upload.</small>
           <input type="file" name="photo" accept="image/jpeg,image/png,image/webp,image/*"
             onChange={event => {
               const file = event.currentTarget.files?.[0];
@@ -91,10 +98,10 @@ export function PhotoField({ action, dishName, currentUrl, currentAlt }: {
               setPreview(file ? URL.createObjectURL(file) : "");
             }} />
         </label>
-        <label className="admin-field">Photo description <small>For people using screen readers, for example "Paneer tikka with mint chutney"</small>
+        {!logo && <label className="admin-field">Photo description <small>For people using screen readers, for example "Paneer tikka with mint chutney"</small>
           <input name="image_alt" defaultValue={currentAlt} maxLength={160} />
-        </label>
-        <button type="submit" className="admin-button" disabled={busy}>{preparing ? "Resizing…" : pending ? "Uploading…" : currentUrl ? "Save" : "Save photo"}</button>
+        </label>}
+        <button type="submit" className="admin-button" disabled={busy}>{preparing ? "Resizing…" : pending ? "Uploading…" : logo ? "Save logo" : currentUrl ? "Save" : "Save photo"}</button>
         <p className={"admin-message" + (error ? " is-error" : "")} role={error ? "alert" : "status"} aria-live="polite">
           {error || state?.ok || ""}
         </p>

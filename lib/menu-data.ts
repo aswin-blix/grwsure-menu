@@ -21,7 +21,9 @@ function fail(what: string, error: { message: string }): never {
 export type Outlet = {
   id: string; account_id: string; slug: string; name: string; tagline: string; currency: string;
   timezone: string; is_demo: boolean; google_review_url: string | null;
-  features: { feedback: boolean; guest_list: boolean };
+  logo_path: string | null; price_note: string;
+  /** online is false for a cancelled customer: guests see "menu not available". */
+  features: { feedback: boolean; guest_list: boolean; online: boolean };
 };
 
 export async function getOutlet(slug: string): Promise<Outlet | null> {
@@ -31,23 +33,26 @@ export async function getOutlet(slug: string): Promise<Outlet | null> {
   if (!isSlug(slug)) return null;
   const db = publicClient();
   const { data, error } = await db.from("outlets")
-    .select("id, account_id, slug, name, tagline, currency, timezone, is_demo, google_review_url")
+    .select("id, account_id, slug, name, tagline, currency, timezone, is_demo, google_review_url, logo_path, price_note")
     .eq("slug", slug).is("deleted_at", null).maybeSingle();
   if (error) fail("restaurant", error);
   if (!data) return null;
   const features = await db.rpc("outlet_features", { p_slug: slug });
   if (features.error) fail("restaurant features", features.error);
-  return { ...data, features: features.data?.[0] ?? { feedback: false, guest_list: false } };
+  return { ...data, features: features.data?.[0] ?? { feedback: false, guest_list: false, online: false } };
 }
 
-export type MenuSummary = { slug: string; kind: string; theme: string; title: string; subtitle: string; starts_on: string | null; ends_on: string | null };
+export type MenuSummary = {
+  slug: string; kind: string; theme: string; title: string; subtitle: string;
+  starts_on: string | null; ends_on: string | null; shown_from: string | null; shown_until: string | null;
+};
 
 export async function getMenuList(outletSlug: string, outletId: string): Promise<MenuSummary[]> {
   "use cache";
   cacheLife("hours");
   cacheTag(tags.outlet(outletSlug));
   const { data, error } = await publicClient().from("menus")
-    .select("slug, kind, theme, title, subtitle, starts_on, ends_on")
+    .select("slug, kind, theme, title, subtitle, starts_on, ends_on, shown_from, shown_until")
     .eq("outlet_id", outletId).is("deleted_at", null).not("published_version_id", "is", null)
     .order("kind", { ascending: false }).order("starts_on", { ascending: true, nullsFirst: true }).order("title");
   if (error) fail("menus", error);
@@ -90,7 +95,7 @@ async function getRatings(outletSlug: string, menuId: string) {
 /** Everything a guest menu page needs, or null when the menu is not published. */
 export async function loadGuestMenu(outletSlug: string, menuSlug: string): Promise<GuestMenu | null> {
   const outlet = await getOutlet(outletSlug);
-  if (!outlet) return null;
+  if (!outlet || !outlet.features.online) return null;
   const published = await getPublishedMenu(outlet.slug, outlet.id, menuSlug);
   if (!published) return null;
   const [soldOutIds, ratings] = await Promise.all([
