@@ -13,7 +13,7 @@ How the site goes live on Vercel with a production Supabase database. Decided on
 | 4. Vercel environment variables | In progress. The owner was adding them when paused. |
 | 5. Preview | Branch preview address: `https://grwsure-menu-git-multi-r-f993c5-aswinasvin13-gmailcoms-projects.vercel.app`. It builds; needs the variables, then **Redeploy**. Still to add: a protection bypass secret for automated checks. |
 | 6–8 | Not started. |
-| New migration | **Not on production yet.** `20261206000000_menu_tools.sql` (sizes, food labels, translations, menu hours, copy menu, logo, price note, billing fields, offline accounts) was added after step 2 (committed 359eca4, branch not pushed yet). The dry run on 5 December 2026 listed only this migration. Next: run `npx supabase db push --remote`, then push the branch so Vercel rebuilds the preview. Do it in that order: without the migration, guest pages and the admin fail. |
+| New migration | Done on 5 December 2026. `20261206000000_menu_tools.sql` (sizes, food labels, translations, menu hours, copy menu, logo, price note, billing fields, offline accounts) applied with `npx supabase db push --remote`; `migration list --remote` then showed all 5 migrations on production. The branch was pushed afterwards so Vercel rebuilds the preview. |
 
 Keys and passwords never go in chat, commits or screenshots. Keep them in your password manager, the Vercel and Supabase dashboards, and the untracked file `.env.supabase-production`.
 
