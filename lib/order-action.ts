@@ -1,5 +1,7 @@
 "use server";
+import { after } from "next/server";
 import { clientHash } from "./client-hash";
+import { notifyNewOrder } from "./push";
 import { MAX_LINES, MAX_QUANTITY, type OrderStatus } from "./order.mjs";
 import { publicClient, serviceClient } from "./supabase/server";
 
@@ -66,7 +68,9 @@ export async function placeOrder(input: OrderInput): Promise<OrderResult> {
     if (error.code === "P0002") return { ok: false, error: "This menu doesn't take orders. Please ask the staff." };
     return { ok: false, error: "Something went wrong. Please try again." };
   }
-  const placed = data as { status_token: string; number: number };
+  const placed = data as { order_id: string; status_token: string; number: number };
+  // Notify the restaurant's devices once the guest has their answer, so ordering isn't slowed.
+  after(() => notifyNewOrder(placed.order_id));
   return { ok: true, demo: false, token: placed.status_token, number: placed.number };
 }
 

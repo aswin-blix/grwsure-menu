@@ -1,11 +1,11 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { usePushDevice, type PushDevice } from "./push-device";
 
 export type WaitingOrder = { id: string; account: string; restaurant: string; number: number; table: string; items: string; at: string };
-type Permission = "unsupported" | "default" | "granted" | "denied";
-type Live = { count: number; permission: Permission; enable: () => void };
+type Live = { count: number; push: PushDevice };
 
 const LiveOrders = createContext<Live | null>(null);
 /** The number of orders waiting to be accepted, kept current on every admin page. */
@@ -18,20 +18,22 @@ const SEEN_KEY = "grwsure-seen-orders";
 const ordersPath = (account: string) => `/admin/${account}/orders/`;
 
 /**
- * New-order alerts on every signed-in admin page, while it is open in a tab. Every few
- * seconds it fetches the waiting orders of all restaurants the user manages (staff: every
- * customer). When one arrives it plays a chime, shows a banner and (once allowed) a system
- * notification. Inside one restaurant (`accountId`) it also keeps that restaurant's count
+ * New-order alerts on every signed-in admin page. Two layers:
+ * - On the device, whether or not the admin is open: Web Push (push-device.tsx, lib/push.ts),
+ *   sent by the server when the order is placed, once notifications are turned on.
+ * - On screen: every few seconds (and at once when a push arrives) it fetches the waiting
+ *   orders of all restaurants the user manages (staff: every customer); for a new one it
+ *   plays a chime and shows a banner. Inside one restaurant (`accountId`) it also keeps that restaurant's count
  * beside Orders and in the tab title current, and names the restaurant only for orders
  * from another one. Orders already seen in this tab are remembered across reloads and
  * pages, so nothing is announced twice. Browsers only allow sound after a tap.
  */
-export function OrderAlerts({ accountId, initialCount = 0, children }: { accountId?: string; initialCount?: number; children: ReactNode }) {
+export function OrderAlerts({ accountId, initialCount = 0, pushKey, children }: { accountId?: string; initialCount?: number; pushKey: string | null; children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const [count, setCount] = useState(initialCount);
   const [banner, setBanner] = useState<WaitingOrder[]>([]);
-  const [permission, setPermission] = useState<Permission>("unsupported");
+  const push = usePushDevice(pushKey);
   const seen = useRef<Set<string> | null>(null);
   const audio = useRef<AudioContext | null>(null);
   const latest = useRef({ pathname, router });
@@ -41,8 +43,6 @@ export function OrderAlerts({ accountId, initialCount = 0, children }: { account
   useEffect(() => setCount(initialCount), [initialCount]);
 
   useEffect(() => {
-    setPermission("Notification" in window ? Notification.permission : "unsupported");
-    if ("Notification" in window && Notification.permission === "granted") registerWorker();
     const wake = () => {
       audio.current ??= new AudioContext();
       if (audio.current.state === "suspended") void audio.current.resume();
@@ -60,7 +60,8 @@ export function OrderAlerts({ accountId, initialCount = 0, children }: { account
     async function check() {
       let orders: WaitingOrder[];
       try {
-        const response = await fetch("/admin/new-orders/", { cache: "no-store", headers: { accept: "application/json" } });
+        // A check that gets no answer gives up, so the next one still runs.
+        const response = await fetch("/admin/new-orders/", { cache: "no-store", headers: { accept: "application/json" }, signal: AbortSignal.timeout(8000) });
         if (!response.ok || !response.headers.get("content-type")?.includes("json")) return;
         orders = (await response.json()).orders;
       } catch { return; }
@@ -81,20 +82,33 @@ export function OrderAlerts({ accountId, initialCount = 0, children }: { account
       writeSeen(key, seen.current);
       chime(audio.current);
       setBanner(shown => [...shown.filter(o => waiting.has(o.id)), ...fresh]);
-      void notify(fresh, orders.length);
       // Already on the Orders screen of one of them: show the new cards at once.
       if (fresh.some(o => latest.current.pathname.startsWith(ordersPath(o.account)))) latest.current.router.refresh();
     }
 
-    function schedule() {
+    // One loop of checks: a check asked for while another runs (back in the tab, a push)
+    // happens right after it, never alongside it.
+    let running = false, again = false;
+    async function run() {
+      if (running) { again = true; return; }
+      running = true;
+      clearTimeout(timer);
+      try { await check(); } finally { running = false; }
       if (stopped) return;
-      timer = setTimeout(async () => { await check(); schedule(); }, (document.visibilityState === "visible" ? VISIBLE_SECONDS : HIDDEN_SECONDS) * 1000);
+      if (again) { again = false; void run(); return; }
+      timer = setTimeout(run, (document.visibilityState === "visible" ? VISIBLE_SECONDS : HIDDEN_SECONDS) * 1000);
     }
-    // Back in the tab: check at once instead of waiting for the next turn.
-    const back = () => { if (document.visibilityState === "visible") { clearTimeout(timer); void check().then(schedule); } };
-    void check().then(schedule);
+    // Back in the tab, or a push for a new order: check now rather than at the next turn.
+    const back = () => { if (document.visibilityState === "visible") void run(); };
+    const pushed = (event: MessageEvent) => { if (event.data?.type === "new-order") void run(); };
+    void run();
     document.addEventListener("visibilitychange", back);
-    return () => { stopped = true; clearTimeout(timer); document.removeEventListener("visibilitychange", back); };
+    navigator.serviceWorker?.addEventListener("message", pushed);
+    return () => {
+      stopped = true; clearTimeout(timer);
+      document.removeEventListener("visibilitychange", back);
+      navigator.serviceWorker?.removeEventListener("message", pushed);
+    };
   }, [accountId]);
 
   // The title carries the count, so it shows on a background tab. Pages set their own title
@@ -111,17 +125,10 @@ export function OrderAlerts({ accountId, initialCount = 0, children }: { account
     return () => clearTimeout(again);
   }, [titleCount, pathname]);
 
-  const enable = useCallback(async () => {
-    if (!("Notification" in window)) return;
-    audio.current ??= new AudioContext();
-    const answer = await Notification.requestPermission();
-    setPermission(answer);
-    if (answer === "granted") registerWorker();
-  }, []);
 
   const top = banner.at(-1);
   const topOrders = top ? ordersPath(top.account) : "";
-  return <LiveOrders.Provider value={{ count, permission, enable }}>
+  return <LiveOrders.Provider value={{ count, push }}>
     {children}
     {top && <div className="admin-alert" role="alert">
       <span className="admin-alert-dot" aria-hidden="true" />
@@ -139,19 +146,56 @@ export function OrderAlerts({ accountId, initialCount = 0, children }: { account
   </LiveOrders.Provider>;
 }
 
-/** Asks once for system notifications, where the browser offers them and they are not decided yet. */
+/**
+ * Offers new-order notifications on this device until they are on or declined. On an iPhone
+ * or iPad in a browser tab it explains adding the admin to the Home Screen, which Apple
+ * requires for notifications.
+ */
 export function OrderAlertsPrompt() {
   const live = useLiveOrders();
   const [hidden, setHidden] = useState(true);
   useEffect(() => setHidden(localStorage.getItem("grwsure-alerts-prompt") === "no"), []);
-  if (!live || live.permission !== "default" || hidden) return null;
+  const status = live?.push.status;
+  if (!live || hidden || (status !== "off" && status !== "install")) return null;
+  const later = () => { localStorage.setItem("grwsure-alerts-prompt", "no"); setHidden(true); };
   return <div className="admin-alerts-prompt">
-    <p><strong>Get a notification for each new order</strong> while this admin is open, even in another tab.</p>
+    {status === "install"
+      ? <p><strong>Get new orders as notifications on this iPhone or iPad:</strong> tap Share, then Add to Home Screen, and open the admin from there.</p>
+      : <p><strong>Get a notification for each new order</strong> on this device, even when the admin is closed or the screen is locked.</p>}
     <div>
-      <button type="button" className="admin-button small" onClick={live.enable}>Turn on</button>
-      <button type="button" className="admin-button secondary small" onClick={() => { localStorage.setItem("grwsure-alerts-prompt", "no"); setHidden(true); }}>Not now</button>
+      {status === "off" && <button type="button" className="admin-button small" disabled={live.push.busy} onClick={live.push.turnOn}>Turn on</button>}
+      <button type="button" className="admin-button secondary small" onClick={later}>{status === "off" ? "Not now" : "Got it"}</button>
     </div>
+    {live.push.message && <p className="admin-alerts-message" role="status">{live.push.message}</p>}
   </div>;
+}
+
+/** Settings: new-order notifications on this device, with a test. */
+export function NotificationSettings() {
+  const live = useLiveOrders();
+  if (!live) return null;
+  const { status, busy, message, turnOn, turnOff, test } = live.push;
+  const text: Record<typeof status, string> = {
+    checking: "Checking this device…",
+    on: "On. This device gets a notification for each new order, even when the admin is closed or the screen is locked.",
+    off: "Off on this device.",
+    blocked: "Blocked in this browser's settings. Allow notifications for this site there, then come back.",
+    install: "On an iPhone or iPad, notifications work once the admin is on the Home Screen: tap Share, then Add to Home Screen, and open it from there.",
+    unsupported: "This browser can't show notifications. New orders still appear here with a sound.",
+  };
+  return <section className="admin-card" aria-labelledby="notifications-heading">
+    <h2 id="notifications-heading">New-order notifications</h2>
+    <p className="admin-muted">{text[status]}</p>
+    <p className="admin-muted">Each person turns them on for each phone, tablet or computer they use. Managers get their own restaurants' orders only.</p>
+    <div className="admin-actions">
+      {status === "off" && <button type="button" className="admin-button" disabled={busy} onClick={turnOn}>Turn on for this device</button>}
+      {status === "on" && <>
+        <button type="button" className="admin-button" disabled={busy} onClick={test}>Send a test</button>
+        <button type="button" className="admin-button secondary" disabled={busy} onClick={turnOff}>Turn off for this device</button>
+      </>}
+    </div>
+    {message && <p className="admin-alerts-message" role="status">{message}</p>}
+  </section>;
 }
 
 function readSeen(key: string): Set<string> | null {
@@ -161,10 +205,6 @@ function readSeen(key: string): Set<string> | null {
 function writeSeen(key: string, ids: Set<string>) {
   // A day's service is well under 300 orders; keep the newest.
   try { sessionStorage.setItem(key, JSON.stringify([...ids].slice(-300))); } catch { /* private mode: alerts still work in this page */ }
-}
-
-function registerWorker() {
-  navigator.serviceWorker?.register("/admin-sw.js", { scope: "/admin/" }).catch(() => {});
 }
 
 function chime(ctx: AudioContext | null) {
@@ -178,22 +218,4 @@ function chime(ctx: AudioContext | null) {
     tone.start(ctx.currentTime + at);
     tone.stop(ctx.currentTime + at + 0.2);
   }
-}
-
-/** A system notification when the admin isn't in front; the banner covers the rest. */
-async function notify(fresh: WaitingOrder[], waiting: number) {
-  if (!("Notification" in window) || Notification.permission !== "granted") return;
-  if (document.visibilityState === "visible" && document.hasFocus()) return;
-  const o = fresh.at(-1)!;
-  const title = fresh.length > 1 ? `${fresh.length} new orders` : `New order #${o.number}${o.table ? ` · ${o.table}` : ""}${o.restaurant ? ` · ${o.restaurant}` : ""}`;
-  const options: NotificationOptions = {
-    body: fresh.length > 1 ? `${waiting} waiting. Latest: ${o.items}` : o.items,
-    tag: `grwsure-order-${o.id}`, icon: "/icon.png", data: { url: ordersPath(o.account) },
-  };
-  try {
-    const worker = await navigator.serviceWorker?.getRegistration("/admin/");
-    if (worker) { await worker.showNotification(title, options); return; }
-    const shown = new Notification(title, options);
-    shown.onclick = () => { window.focus(); location.assign(ordersPath(o.account)); shown.close(); };
-  } catch { /* the banner and chime still announce it */ }
 }

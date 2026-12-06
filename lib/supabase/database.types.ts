@@ -347,6 +347,20 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"push_subscriptions": {
+                  Row: {
+                    "auth": string,"created_at": string,"device": string,"endpoint": string,"last_seen_at": string,"p256dh": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "auth": string,"created_at"?: string,"device"?: string,"endpoint": string,"last_seen_at"?: string,"p256dh": string,"user_id": string
+                  }
+                  Update: {
+                    "auth"?: string,"created_at"?: string,"device"?: string,"endpoint"?: string,"last_seen_at"?: string,"p256dh"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"qr_links": {
                   Row: {
                     "account_id": string,"code": string,"created_at": string,"id": string,"is_active": boolean,"label": string,"menu_id": string | null,"outlet_id": string,"updated_at": string

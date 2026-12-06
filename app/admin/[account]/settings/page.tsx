@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { ActionForm, Submit } from "../../../../components/admin/action-form";
+import { NotificationSettings } from "../../../../components/admin/order-alerts";
 import { Field, Notice } from "../../../../components/admin/shell";
 import { PhotoField } from "../../../../components/admin/photo-field";
 import { createOutlet, deleteAccount, updateAccount, updateOutlet } from "../../../../lib/admin/account-actions";
@@ -22,6 +23,7 @@ export default async function SettingsPage({ params, searchParams }: { params: P
 
   return <>
     {created === "partial" && <Notice><p>The customer was created, but a later step failed (often the invitation email). Check the details below and the Team tab.</p></Notice>}
+    <NotificationSettings />
     {account.outlets.map(outlet => <section key={outlet.id} className="admin-card" aria-label={outlet.name}>
       <h2>{outlet.name}</h2>
       <ActionForm action={updateOutlet.bind(null, account.id, outlet.id)}>

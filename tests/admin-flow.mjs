@@ -5,12 +5,16 @@
 // see, and removes everything it created. Reads invitation and reset emails from the
 // local Mailpit inbox. Writes screenshots to test-results/.
 import { execFileSync, spawn } from "node:child_process";
+import { createECDH, randomBytes } from "node:crypto";
+import { createServer } from "node:http";
 import { existsSync, mkdirSync } from "node:fs";
 import assert from "node:assert/strict";
 import { PNG } from "pngjs";
 import jsQR from "jsqr";
 import { chromium, expect } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
+import ece from "http_ece";
+import { generateVAPIDKeys } from "web-push";
 
 if (existsSync(".env.local")) process.loadEnvFile(".env.local");
 const status = JSON.parse(execFileSync("npx", ["supabase", "status", "-o", "json"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
@@ -59,11 +63,41 @@ async function latestLink(to) {
   throw new Error(`no email with a confirm link reached ${to}`);
 }
 
+// A stand-in for the browsers' push services: records what the server sends. Addresses
+// under /gone/ answer 410, as a push service does for a subscription that has ended.
+const pushes = [];
+const pushService = createServer((request, response) => {
+  const chunks = [];
+  request.on("data", chunk => chunks.push(chunk));
+  request.on("end", () => {
+    pushes.push({ path: request.url, headers: request.headers, body: Buffer.concat(chunks) });
+    response.statusCode = request.url.startsWith("/gone/") ? 410 : 201;
+    response.end();
+  });
+});
+await new Promise(resolve => pushService.listen(0, "127.0.0.1", resolve));
+const pushBase = `http://127.0.0.1:${pushService.address().port}`;
+// A browser's subscription: its own keys, so the test can decrypt what reaches it.
+function pushDevice(path) {
+  const ecdh = createECDH("prime256v1"); ecdh.generateKeys();
+  const auth = randomBytes(16);
+  return { endpoint: `${pushBase}/${path}`, path: `/${path}`, ecdh, auth, p256dh: ecdh.getPublicKey("base64url"), authText: auth.toString("base64url") };
+}
+const devices = new Map(); // path → device, to find the keys for a received push
+const received = device => pushes.filter(p => p.path === device.path);
+const readPush = push => {
+  const device = devices.get(push.path);
+  return JSON.parse(ece.decrypt(push.body, { version: "aes128gcm", privateKey: device.ecdh, authSecret: device.auth }).toString());
+};
+const vapid = generateVAPIDKeys();
+
 const port = 3311;
 const base = process.env.BASE_URL || `http://127.0.0.1:${port}`;
 let server;
 if (!process.env.BASE_URL) {
-  server = spawn("npx", ["next", "start", "-p", String(port), "-H", "127.0.0.1"], { stdio: ["ignore", "ignore", "inherit"] });
+  server = spawn("npx", ["next", "start", "-p", String(port), "-H", "127.0.0.1"], {
+    stdio: ["ignore", "ignore", "inherit"], env: { ...process.env, VAPID_PUBLIC_KEY: vapid.publicKey, VAPID_PRIVATE_KEY: vapid.privateKey },
+  });
   for (let i = 0; ; i++) {
     try { if ((await fetch(base + "/admin/login/")).ok) break; } catch {}
     if (i > 60) throw new Error("next start did not come up");
@@ -478,6 +512,20 @@ try {
   await page.goto(`/admin/${accountId}/qr/`);
   assert.deepEqual(await (await firstCheck).json(), { orders: [] });
   await expect(page.locator(".admin-alert")).toHaveCount(0);
+  // Devices with notifications on: staff, the owner, a manager of this restaurant, a manager
+  // of another restaurant, and one of staff's whose subscription has ended.
+  const MANAGER = { email: "admin-test-manager@example.test", password: "ManagerTest2026" };
+  const OTHER = { email: "admin-test-other@example.test", password: "OtherTest2026" };
+  const managerId = await createLogin(MANAGER), otherId = await createLogin(OTHER);
+  sql(`insert into public.memberships (account_id, user_id, role) values ('${accountId}', '${managerId}', 'manager')`);
+  sql(`with a as (insert into public.accounts (name, status) values ('Admin Test Other', 'active') returning id) insert into public.memberships (account_id, user_id, role) select id, '${otherId}', 'manager' from a`);
+  const userId = email => sql(`select id from auth.users where email = '${email}'`);
+  const phones = { staff: pushDevice("push/staff"), owner: pushDevice("push/owner"), manager: pushDevice("push/manager"), other: pushDevice("push/other"), ended: pushDevice("gone/staff") };
+  const owners = { staff: userId(STAFF.email), owner: userId(OWNER.email), manager: managerId, other: otherId, ended: userId(STAFF.email) };
+  for (const [who, d] of Object.entries(phones)) {
+    devices.set(d.path, d);
+    sql(`insert into public.push_subscriptions (endpoint, user_id, p256dh, auth, device) values ('${d.endpoint}', '${owners[who]}', '${d.p256dh}', '${d.authText}', 'Test ${who}')`);
+  }
   // Without a table code a real restaurant's menu explains how to order and offers no buttons.
   guestPage = await guest(`/${SLUG}/menu/`);
   await expect(guestPage.getByText("To order, scan the QR code on your table.")).toBeVisible();
@@ -527,8 +575,41 @@ try {
   await guestPage.screenshot({ path: "test-results/guest-order-status.png", fullPage: true });
   assert.equal(sql(`select total || '|' || table_label || '|' || guest_name || '|' || note || '|' || status from public.orders where account_id = '${accountId}'`), "620.00|Table 7|Asha|Less spicy please|new");
 
+  // Web Push: the restaurant's team and staff get the order on their devices, encrypted for
+  // each; the other restaurant's manager gets nothing; an ended subscription is forgotten.
+  if (server) {
+    await expect.poll(() => ["staff", "owner", "manager", "ended"].every(w => received(phones[w]).length === 1), { timeout: 15_000 }).toBe(true);
+    const push = received(phones.staff)[0];
+    assert.deepEqual(readPush(push), {
+      title: "New order #1 · Table 7", body: "Admin Test Bistro: 2× Veg Biryani, 1× Chicken Biryani (Full)",
+      url: `/admin/${accountId}/orders/`, tag: readPush(push).tag,
+    });
+    assert.match(readPush(push).tag, /^grwsure-order-[0-9a-f-]{36}$/);
+    assert.equal(readPush(received(phones.manager)[0]).title, "New order #1 · Table 7");
+    assert.match(push.headers.authorization, /^vapid t=.+, k=/);
+    assert.equal(push.headers.urgency, "high");
+    assert.equal(push.headers.ttl, "1800");
+    assert.equal(push.headers["content-encoding"], "aes128gcm");
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    assert.equal(received(phones.other).length, 0, "a manager of another restaurant gets no push");
+    await expect.poll(() => sql(`select count(*) from public.push_subscriptions where endpoint = '${phones.ended.endpoint}'`)).toBe("0");
+    assert.equal(sql(`select count(*) from public.push_subscriptions where endpoint like '${pushBase}/push/%'`), "4");
+  }
+  // The other restaurant's manager doesn't see the order on screen either.
+  const otherContext = await browser.newContext({ baseURL: base });
+  const otherPage = await otherContext.newPage();
+  await otherPage.goto("/admin/login/");
+  await otherPage.getByLabel("Email").fill(OTHER.email);
+  await otherPage.getByLabel("Password").fill(OTHER.password);
+  await otherPage.getByRole("button", { name: "Sign in" }).click();
+  await expect(otherPage.getByRole("heading", { level: 1, name: "Admin Test Other" })).toBeVisible();
+  assert.deepEqual(await (await otherContext.request.get("/admin/new-orders/")).json(), { orders: [] });
+  await otherContext.close();
+
   // New-order alert on the page the owner has open: banner with table and dishes, the count
   // beside Orders and in the tab title, and a button to the Orders screen.
+  // The guest's page was in front; coming back to the admin tab checks at once.
+  await page.bringToFront();
   const alert = page.locator(".admin-alert");
   await expect(alert).toContainText("New order #1 · Table 7", { timeout: 20_000 });
   await expect(alert).toContainText("2× Veg Biryani, 1× Chicken Biryani (Full)");
@@ -554,6 +635,7 @@ try {
   await expect(offer).toHaveCount(0);
   // Alerts reach the pages outside one restaurant too: staff on the customer list hear of a
   // new order and see which restaurant it is for.
+  await page.bringToFront();
   await page.goto("/admin/");
   await page.waitForResponse(r => r.url().endsWith("/admin/new-orders/"));
   await expect(alert).toHaveCount(0);
@@ -651,8 +733,18 @@ try {
   await page.getByLabel("Email").fill(INVITEE);
   await page.getByRole("button", { name: "Send invitation" }).click();
   await expect(page.locator(".admin-message").filter({ hasText: "Invitation sent" })).toBeVisible();
+  // Each device controls its own notifications from Settings.
+  await page.goto(`/admin/${accountId}/settings/`);
+  await expect(page.getByRole("heading", { name: "New-order notifications" })).toBeVisible();
+  await expect(page.locator("#notifications-heading + p")).not.toHaveText("Checking this device…");
+  await page.locator("#notifications-heading").scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "test-results/admin-notifications-settings.png" });
+  // Signing out stops this browser's notifications for the person who signed out.
+  await context.addCookies([{ name: "grwsure_push", value: phones.staff.endpoint, url: base }]);
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/admin\/login\/$/);
+  assert.equal(sql(`select count(*) from public.push_subscriptions where endpoint = '${phones.staff.endpoint}'`), "0");
+  assert.equal(sql(`select count(*) from public.push_subscriptions where endpoint = '${phones.owner.endpoint}'`), "1");
 
   // Opening the link alone uses nothing: a scanner fetching it leaves the token valid.
   const inviteLink = await latestLink(INVITEE);
@@ -758,4 +850,5 @@ try {
   await browser.close();
   await cleanup();
   server?.kill();
+  pushService.close();
 }

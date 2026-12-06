@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { itemsSummary } from "../../../lib/push-message.mjs";
 import { sessionClient } from "../../../lib/supabase/session";
 
 type Row = {
@@ -28,8 +29,7 @@ export async function GET() {
   }
   const orders = rows.map(o => ({
     id: o.id, account: o.account_id, restaurant: names.get(o.account_id) ?? "", number: o.number, table: o.table_label, at: o.created_at,
-    items: [...o.order_items].sort((a, b) => a.position - b.position)
-      .map(i => `${i.quantity}× ${i.name}${i.option_label ? ` (${i.option_label})` : ""}`).join(", "),
+    items: itemsSummary(o.order_items),
   }));
   return NextResponse.json({ orders }, { headers });
 }

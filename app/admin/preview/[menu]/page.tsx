@@ -8,6 +8,7 @@ import { OrderAlerts } from "../../../../components/admin/order-alerts";
 import { isUuid, requireAccount, requireUser } from "../../../../lib/admin/auth";
 import { snapshotToGuestMenu } from "../../../../lib/guest-menu.mjs";
 import { photoBase } from "../../../../lib/supabase/server";
+import { pushPublicKey } from "../../../../lib/push";
 import "../../../../components/guest/guest.css";
 
 export const metadata: Metadata = { title: "Preview" };
@@ -49,7 +50,7 @@ async function Preview({ params }: { params: Params }) {
   // Links on a preview would lead to the live pages; keep the visitor in the preview.
   guestMenu.links = { home: null, menus: null, presentation: null };
   // New-order alerts reach this page too.
-  return <OrderAlerts>
+  return <OrderAlerts pushKey={pushPublicKey()}>
     <div className="admin-preview-bar" role="note">
       <span><strong>Preview.</strong> Guests see this after you publish. Feedback is switched off here.</span>
       <Link href={`/admin/${menu.account_id}/menus/${menu.id}/`}>Back to editing</Link>

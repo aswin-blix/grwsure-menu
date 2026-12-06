@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import { signOut } from "../../lib/admin/session-actions";
+import { pushPublicKey } from "../../lib/push";
 import { OrderAlerts, OrderAlertsPrompt } from "./order-alerts";
 
 export function Brand() {
@@ -21,7 +22,7 @@ export function AdminFrame({ children }: { children: ReactNode }) {
  * column, with alerts for new orders in any restaurant the user manages.
  */
 export function AdminShell({ children }: { children: ReactNode }) {
-  return <OrderAlerts>
+  return <OrderAlerts pushKey={pushPublicKey()}>
     <header className="admin-bar">
       <div className="admin-bar-inner"><Brand /><SignOut /></div>
     </header>

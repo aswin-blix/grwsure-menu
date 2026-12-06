@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { sessionClient } from "../supabase/session";
 import { attempt, text, type ActionState } from "./form";
 import { AdminError } from "./auth";
+import { forgetThisBrowser } from "../push";
 
 export async function signIn(_state: ActionState, form: FormData): Promise<ActionState> {
   const result = await attempt(async () => {
@@ -24,6 +25,8 @@ export async function signIn(_state: ActionState, form: FormData): Promise<Actio
 
 export async function signOut(): Promise<void> {
   const db = await sessionClient();
+  const { data } = await db.auth.getClaims();
+  if (data?.claims?.sub) await forgetThisBrowser(data.claims.sub).catch(() => {});
   await db.auth.signOut();
   redirect("/admin/login/");
 }

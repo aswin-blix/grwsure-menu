@@ -110,6 +110,13 @@ export async function authoriseAccount(accountId: unknown) {
   return { db: session.db, user: session.user, account: session.account };
 }
 
+/** For server actions: any signed-in user. */
+export async function authoriseUser() {
+  const session = await currentSession();
+  if (!session) throw new AdminError("Your session has ended. Please sign in again.");
+  return session;
+}
+
 /** For server actions: staff only. */
 export async function authoriseStaff() {
   const session = await currentSession();
