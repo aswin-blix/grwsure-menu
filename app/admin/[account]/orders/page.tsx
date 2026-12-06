@@ -6,6 +6,8 @@ import { OrdersLive } from "../../../../components/admin/orders-live";
 import { Notice, Pill } from "../../../../components/admin/shell";
 import { planAllows, requireAccount } from "../../../../lib/admin/auth";
 import { setOrderDiscount } from "../../../../lib/admin/offer-actions";
+import { moveOrder } from "../../../../lib/admin/table-actions";
+import { byLabel } from "../../../../lib/admin-fields.mjs";
 import { setOrderStatus, setOrderingPaused } from "../../../../lib/admin/order-actions";
 import { formatPrice } from "../../../../lib/guest-menu.mjs";
 import { ORDER_STATUS, type OrderStatus } from "../../../../lib/order.mjs";
@@ -15,7 +17,7 @@ export const metadata: Metadata = { title: "Orders" };
 type Params = Promise<{ account: string }>;
 type Item = { position: number; name: string; option_label: string; quantity: number; unit_price: number };
 type Order = {
-  id: string; outlet_id: string; number: number; reference: string; table_label: string; guest_name: string; note: string;
+  id: string; outlet_id: string; qr_link_id: string | null; table_moved_from: string; number: number; reference: string; table_label: string; guest_name: string; note: string;
   cancelled_by: "guest" | "restaurant" | null; guest_changed_at: string | null; status: OrderStatus;
   subtotal: number; discount_label: string; discount_amount: number; discount_note: string; guest_phone: string | null;
   discount_status: "none" | "pending" | "applied" | "removed"; total: number; created_at: string; order_items: Item[];
@@ -38,9 +40,9 @@ export default async function OrdersPage({ params }: { params: Params }) {
   // The last 18 hours cover a day's service, including one that runs past midnight.
   const since = new Date(Date.now() - 18 * 3600_000).toISOString();
   const [ordersResult, codesResult] = await Promise.all([
-    db.from("orders").select("id, outlet_id, number, reference, table_label, guest_name, note, status, cancelled_by, guest_changed_at, total, subtotal, discount_label, discount_amount, discount_status, discount_note, guest_phone, created_at, order_items(position, name, option_label, quantity, unit_price)")
+    db.from("orders").select("id, outlet_id, qr_link_id, table_moved_from, number, reference, table_label, guest_name, note, status, cancelled_by, guest_changed_at, total, subtotal, discount_label, discount_amount, discount_status, discount_note, guest_phone, created_at, order_items(position, name, option_label, quantity, unit_price)")
       .eq("account_id", account.id).gte("created_at", since).order("created_at", { ascending: true }).limit(300),
-    db.from("qr_links").select("label").eq("account_id", account.id).eq("is_active", true),
+    db.from("qr_links").select("id, outlet_id, label, is_table").eq("account_id", account.id).eq("is_active", true),
   ]);
   if (ordersResult.error) throw new Error(`Could not load orders: ${ordersResult.error.message}`);
   if (codesResult.error) throw new Error(`Could not load QR codes: ${codesResult.error.message}`);
@@ -52,7 +54,8 @@ export default async function OrdersPage({ params }: { params: Params }) {
   const venueName = (id: string) => account.outlets.length > 1 ? account.outlets.find(o => o.id === id)?.name ?? "" : "";
   const currency = (id: string) => account.outlets.find(o => o.id === id)?.currency ?? "INR";
 
-  const card = (o: Order) => <OrderCard key={o.id} order={o} accountId={account.id} venue={venueName(o.outlet_id)} currency={currency(o.outlet_id)} />;
+  const tables = (outletId: string) => codesResult.data.filter(c => c.outlet_id === outletId).sort((a, b) => byLabel(a.label, b.label));
+  const card = (o: Order) => <OrderCard key={o.id} order={o} accountId={account.id} venue={venueName(o.outlet_id)} currency={currency(o.outlet_id)} tables={tables(o.outlet_id)} />;
   const columns = [
     { key: "new" as const, label: "New", orders: waiting, empty: "No new orders." },
     { key: "preparing" as const, label: "Preparing", orders: preparing, empty: "Nothing being prepared." },
@@ -88,7 +91,9 @@ export default async function OrdersPage({ params }: { params: Params }) {
   </>;
 }
 
-function OrderCard({ order, accountId, venue, currency }: { order: Order; accountId: string; venue: string; currency: string }) {
+type TableOption = { id: string; label: string; is_table: boolean };
+
+function OrderCard({ order, accountId, venue, currency, tables }: { order: Order; accountId: string; venue: string; currency: string; tables: TableOption[] }) {
   const minutes = Math.max(0, Math.round((Date.now() - new Date(order.created_at).getTime()) / 60000));
   const time = (value: string) => new Intl.DateTimeFormat("en-IN", { timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(value));
   const at = time(order.created_at);
@@ -102,12 +107,23 @@ function OrderCard({ order, accountId, venue, currency }: { order: Order; accoun
     <p className="admin-muted admin-order-meta">{[venue, order.guest_name, order.reference && `Ref ${order.reference}`].filter(Boolean).join(" · ")}</p>
     {order.status !== "new" && order.status !== "accepted" && <Pill tone={order.status === "served" ? "live" : "off"}>{byGuest ? "Cancelled by guest" : ORDER_STATUS[order.status].staff}</Pill>}
     {order.guest_changed_at && order.status !== "cancelled" && <p className="admin-order-changed">Changed by guest at {time(order.guest_changed_at)}</p>}
+    {order.table_moved_from && <p className="admin-muted" style={{ margin: "0 0 4px" }}>Moved from {order.table_moved_from}</p>}
     <ul className="admin-order-items">
       {items.map(i => <li key={i.position}><strong>{i.quantity} ×</strong> {i.name}{i.option_label && ` (${i.option_label})`}</li>)}
     </ul>
     {order.note && <p className="admin-order-note">Note: {order.note}</p>}
     {order.discount_status !== "none" && <DiscountBox order={order} accountId={accountId} price={amount => formatPrice(Number(amount), currency)} />}
     {order.discount_note && <p className="admin-muted" style={{ margin: "4px 0" }}>{order.discount_note}</p>}
+    {order.status !== "cancelled" && tables.some(t => t.id !== order.qr_link_id) && <details className="admin-order-move">
+      <summary>Move to another table</summary>
+      <ActionForm action={moveOrder.bind(null, accountId, order.id)} className="admin-inline">
+        <select name="table" aria-label={`New table for order #${order.number}`} required defaultValue="">
+          <option value="" disabled>Choose a table</option>
+          {tables.filter(t => t.id !== order.qr_link_id).map(t => <option key={t.id} value={t.id}>{t.label || "No name"}{t.is_table ? "" : " (not a table)"}</option>)}
+        </select>
+        <Submit className="admin-button secondary small" pendingText="…">Move</Submit>
+      </ActionForm>
+    </details>}
     <div className="admin-order-foot">
       <p className="admin-order-total">{formatPrice(Number(order.total), currency)}</p>
       {NEXT[order.status].map(next => <ActionForm key={next.status} action={setOrderStatus.bind(null, accountId, order.id)} className="admin-inline"

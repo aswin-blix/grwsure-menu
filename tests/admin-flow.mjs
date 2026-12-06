@@ -918,6 +918,119 @@ try {
   sql(`delete from public.guest_contacts where account_id = '${accountId}' and phone = '+919123456780'`);
   await page.goto(`/admin/${accountId}/orders/`);
 
+  // ---- Tables: one code per table, printed cards, the live board, moving and settling -------
+  await page.goto(`/admin/${accountId}/qr/`);
+  const tableForm = page.locator("form").filter({ has: page.getByRole("button", { name: "Create table codes" }) });
+  await tableForm.getByLabel(/^To/).fill("3");
+  await tableForm.getByRole("button", { name: "Create table codes" }).click();
+  await expect(tableForm.locator(".admin-message")).toContainText("Created 3 table codes (Table 1 to Table 3).");
+  await tableForm.getByRole("button", { name: "Create table codes" }).click();
+  await expect(tableForm.locator(".admin-message.is-error")).toContainText("All of these already exist: Table 1, Table 2, Table 3.");
+  await tableForm.getByLabel(/^From/).fill("2");
+  await tableForm.getByLabel(/^To/).fill("4");
+  await tableForm.getByRole("button", { name: "Create table codes" }).click();
+  await expect(tableForm.locator(".admin-message")).toContainText("Created 1 table code (Table 4). Already there: Table 2, Table 3.");
+  await fits("QR codes with table codes");
+  await page.getByRole("link", { name: "Print table cards" }).click();
+  await expect(page.locator(".admin-table-card")).toHaveCount(4);
+  await expect(page.locator(".admin-table-card").first()).toBeVisible();
+  await expect(page.locator(".admin-table-card").first()).toContainText("Table 1");
+  await expect(page.locator(".admin-table-card").first()).toContainText("Scan to see the menu and order");
+  await expect(page.locator(".admin-table-card svg")).toHaveCount(4);
+  await page.emulateMedia({ media: "print" });
+  await expect(page.locator(".admin-tabbar")).toBeHidden();
+  await expect(page.getByRole("button", { name: "Print" })).toBeHidden();
+  await page.screenshot({ path: "test-results/admin-table-cards-print.png", fullPage: true });
+  await page.emulateMedia({ media: "screen" });
+  // A guest orders at Table 2; the board shows it.
+  const table2 = sql(`select code from public.qr_links where account_id = '${accountId}' and label = 'Table 2'`);
+  const tableGuest = await browser.newContext({ viewport: { width: 390, height: 844 }, baseURL: base });
+  const tablePage = await tableGuest.newPage();
+  await tablePage.goto(`/${SLUG}/menu/?t=${table2}`);
+  await tablePage.locator(".restaurant-dish").filter({ hasText: "Veg Biryani" }).getByRole("button", { name: "Add Veg Biryani" }).click();
+  await tablePage.locator(".order-bar").click();
+  await tablePage.getByRole("dialog", { name: "Your order" }).getByRole("button", { name: /Place order · ₹150/ }).click();
+  await expect(tablePage.getByText("Table 2")).toBeVisible();
+  const tableOrder = sql(`select id || '|' || number from public.orders where account_id = '${accountId}' and table_label = 'Table 2'`).split("|");
+  await page.goto(`/admin/${accountId}/tables/`);
+  const tile = label => page.locator(".admin-table-tile").filter({ has: page.getByRole("heading", { name: label, exact: true }) });
+  await expect(tile("Table 1")).toContainText("Free");
+  await expect(tile("Table 2")).toContainText("New order");
+  await expect(tile("Table 2")).toContainText("₹150 · 1 order");
+  await fits("Table board");
+  await page.screenshot({ path: "test-results/admin-tables-phone.png", fullPage: true });
+  // Not settled while the kitchen hasn't seen the order.
+  await tile("Table 2").getByText("Orders and bill").click();
+  page.once("dialog", d => d.accept());
+  await tile("Table 2").getByRole("button", { name: /Bill settled/ }).click();
+  await expect(tile("Table 2").locator(".admin-message.is-error")).toContainText(`Order #${tableOrder[1]} is still new. Accept or cancel it first.`);
+  // The guest was really at Table 3: staff move the order.
+  await page.goto(`/admin/${accountId}/orders/`);
+  const moving = page.locator(".admin-order").filter({ hasText: `#${tableOrder[1]} · Table 2` });
+  await moving.getByText("Move to another table").click();
+  await moving.getByRole("combobox").selectOption({ label: "Table 3" });
+  await moving.getByRole("button", { name: "Move" }).click();
+  const moved = page.locator(".admin-order").filter({ hasText: `#${tableOrder[1]} · Table 3` });
+  await expect(moved).toContainText("Moved from Table 2");
+  await expect(tablePage.getByText("Table 3")).toBeVisible({ timeout: 15_000 });
+  await moved.getByRole("button", { name: "Accept" }).click();
+  await expect(page.locator(".admin-order").filter({ hasText: `#${tableOrder[1]} · Table 3` }).first()).toBeAttached();
+  await expect.poll(() => sql(`select status from public.orders where id = '${tableOrder[0]}'`)).toBe("accepted");
+  // A second party shares Table 3 and orders on their own phone.
+  const table3 = sql(`select code from public.qr_links where account_id = '${accountId}' and label = 'Table 3'`);
+  const sharing = await browser.newContext({ viewport: { width: 390, height: 844 }, baseURL: base });
+  const sharingPage = await sharing.newPage();
+  await sharingPage.goto(`/${SLUG}/menu/?t=${table3}`);
+  await sharingPage.locator(".restaurant-dish").filter({ hasText: "Veg Biryani" }).getByRole("button", { name: "Add Veg Biryani" }).click();
+  await sharingPage.locator(".order-bar").click();
+  await sharingPage.getByRole("dialog", { name: "Your order" }).getByRole("button", { name: /Place order · ₹150/ }).click();
+  await expect(sharingPage.getByText("Table 3")).toBeVisible();
+  await sharing.close();
+  const secondOrder = sql(`select id || '|' || number from public.orders where account_id = '${accountId}' and table_label = 'Table 3' and id <> '${tableOrder[0]}'`).split("|");
+  sql(`update public.orders set status = 'accepted' where id = '${secondOrder[0]}'`);
+  // The first party pays: only their order is settled; the table stays open for the second.
+  await page.goto(`/admin/${accountId}/tables/`);
+  await expect(tile("Table 2")).toContainText("Free");
+  await expect(tile("Table 3")).toContainText("Eating");
+  await expect(tile("Table 3")).toContainText("₹300 · 2 orders");
+  await tile("Table 3").getByText("Orders and bill").click();
+  await expect(tile("Table 3").locator(".admin-table-orders")).toContainText("1× Veg Biryani");
+  await expect(tile("Table 3").getByRole("button", { name: "Bill settled · ₹300" })).toBeVisible();
+  await tile("Table 3").getByRole("checkbox", { name: new RegExp(`Order #${secondOrder[1]},`) }).uncheck();
+  await tile("Table 3").getByRole("checkbox", { name: new RegExp(`Order #${tableOrder[1]},`) }).uncheck();
+  await expect(tile("Table 3").getByRole("button", { name: "Tick the orders being paid" })).toBeVisible();
+  await tile("Table 3").getByRole("checkbox", { name: new RegExp(`Order #${tableOrder[1]},`) }).check();
+  await fits("Table board with a bill open");
+  await tile("Table 3").screenshot({ path: "test-results/admin-table-split.png" });
+  page.once("dialog", d => { assert.match(d.message(), /Mark the ticked orders at Table 3 as paid\?/); d.accept(); });
+  await tile("Table 3").getByRole("button", { name: "Settle 1 of 2 · ₹150" }).click();
+  await expect(tile("Table 3").locator(".admin-message")).toContainText("Bill settled: 1 order, ₹150.");
+  await expect(tile("Table 3")).toContainText("₹150 · 1 order");
+  assert.equal(sql(`select settled_at is null from public.orders where id = '${secondOrder[0]}'`), "t");
+  // Then the second party pays, and the table is free again.
+  await tile("Table 3").getByRole("checkbox", { name: new RegExp(`Order #${secondOrder[1]},`) }).check();
+  page.once("dialog", d => d.accept());
+  await tile("Table 3").getByRole("button", { name: "Bill settled · ₹150" }).click();
+  await expect(tile("Table 3")).toContainText("Free");
+  await expect(tile("Table 3")).toContainText("Bill settled ₹150 · 0 min ago");
+  await expect(tile("Table 1")).toContainText("Ready for guests");
+  assert.equal(sql(`select status || '|' || (settled_at is not null) from public.orders where id = '${tableOrder[0]}'`), "served|true");
+  await expect(tablePage.getByRole("status")).toContainText("Served", { timeout: 15_000 });
+  await tableGuest.close();
+  // History: sales by table, and one table's orders.
+  await page.getByRole("link", { name: "History" }).click();
+  await expect(page.getByRole("link", { name: "Last 30 days" })).toHaveAttribute("aria-current", "true");
+  const row3 = page.locator(".admin-table-report tr").filter({ hasText: "Table 3" });
+  await expect(row3).toContainText("2");
+  await expect(row3).toContainText("₹300");
+  await fits("Table history");
+  await row3.getByRole("link", { name: "Table 3" }).click();
+  await expect(page.getByRole("heading", { name: /Table 3: 2 orders, ₹300 in the last 30 days/ })).toBeVisible();
+  await expect(page.locator(".admin-table-orders")).toContainText(`#${tableOrder[1]}`);
+  await expect(page.locator(".admin-table-orders")).toContainText("settled · moved from Table 2");
+  sql(`delete from public.orders where id in ('${tableOrder[0]}', '${secondOrder[0]}')`);
+  await page.goto(`/admin/${accountId}/orders/`);
+
   // Pausing stops new orders and tells guests why; they can still read the menu and
   // follow their earlier order.
   page.once("dialog", d => d.accept());

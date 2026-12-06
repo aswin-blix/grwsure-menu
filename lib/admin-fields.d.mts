@@ -21,3 +21,6 @@ export type GuestSegment = "all" | "regulars" | "lapsed" | "new";
 export const GUEST_SEGMENTS: Record<GuestSegment, {label:string;hint:string}>;
 export function inSegment(guest:{unsubscribed_at:string|null;consented_at:string;orders:number;last_order_at:string|null}, segment:GuestSegment, now?:number):boolean;
 export function segmentFrom(value:unknown):GuestSegment;
+export const MAX_TABLE_CODES: number;
+export function tableLabels(prefix:unknown, from:unknown, to:unknown, existing?:string[]):{labels:string[];skipped:string[]}|{error:string};
+export function byLabel(a:unknown, b:unknown):number;

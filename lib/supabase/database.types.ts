@@ -309,14 +309,14 @@ isOneToOne: false
                   ]
                 },"orders": {
                   Row: {
-                    "account_id": string,"cancelled_by": string | null,"client_hash": string,"coupon_code": string,"created_at": string,"discount_amount": number,"discount_id": string | null,"discount_label": string,"discount_note": string,"discount_status": string,"guest_changed_at": string | null,"guest_changes": number,"guest_name": string,"guest_phone": string | null,"guest_phone_hash": string | null,"id": string,"menu_id": string | null,"note": string,"number": number,"outlet_id": string,"qr_link_id": string | null,"reference": string,"status": string,"status_token": string,"subtotal": number,"table_label": string,"total": number,"updated_at": string
+                    "account_id": string,"cancelled_by": string | null,"client_hash": string,"coupon_code": string,"created_at": string,"discount_amount": number,"discount_id": string | null,"discount_label": string,"discount_note": string,"discount_status": string,"guest_changed_at": string | null,"guest_changes": number,"guest_name": string,"guest_phone": string | null,"guest_phone_hash": string | null,"id": string,"menu_id": string | null,"note": string,"number": number,"outlet_id": string,"qr_link_id": string | null,"reference": string,"settled_at": string | null,"status": string,"status_token": string,"subtotal": number,"table_label": string,"table_moved_from": string,"total": number,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "account_id": string,"cancelled_by"?: string | null,"client_hash": string,"coupon_code"?: string,"created_at"?: string,"discount_amount"?: number,"discount_id"?: string | null,"discount_label"?: string,"discount_note"?: string,"discount_status"?: string,"guest_changed_at"?: string | null,"guest_changes"?: number,"guest_name"?: string,"guest_phone"?: string | null,"guest_phone_hash"?: string | null,"id"?: string,"menu_id"?: string | null,"note"?: string,"number": number,"outlet_id": string,"qr_link_id"?: string | null,"reference"?: string,"status"?: string,"status_token"?: string,"subtotal": number,"table_label"?: string,"total": number,"updated_at"?: string
+                    "account_id": string,"cancelled_by"?: string | null,"client_hash": string,"coupon_code"?: string,"created_at"?: string,"discount_amount"?: number,"discount_id"?: string | null,"discount_label"?: string,"discount_note"?: string,"discount_status"?: string,"guest_changed_at"?: string | null,"guest_changes"?: number,"guest_name"?: string,"guest_phone"?: string | null,"guest_phone_hash"?: string | null,"id"?: string,"menu_id"?: string | null,"note"?: string,"number": number,"outlet_id": string,"qr_link_id"?: string | null,"reference"?: string,"settled_at"?: string | null,"status"?: string,"status_token"?: string,"subtotal": number,"table_label"?: string,"table_moved_from"?: string,"total": number,"updated_at"?: string
                   }
                   Update: {
-                    "account_id"?: string,"cancelled_by"?: string | null,"client_hash"?: string,"coupon_code"?: string,"created_at"?: string,"discount_amount"?: number,"discount_id"?: string | null,"discount_label"?: string,"discount_note"?: string,"discount_status"?: string,"guest_changed_at"?: string | null,"guest_changes"?: number,"guest_name"?: string,"guest_phone"?: string | null,"guest_phone_hash"?: string | null,"id"?: string,"menu_id"?: string | null,"note"?: string,"number"?: number,"outlet_id"?: string,"qr_link_id"?: string | null,"reference"?: string,"status"?: string,"status_token"?: string,"subtotal"?: number,"table_label"?: string,"total"?: number,"updated_at"?: string
+                    "account_id"?: string,"cancelled_by"?: string | null,"client_hash"?: string,"coupon_code"?: string,"created_at"?: string,"discount_amount"?: number,"discount_id"?: string | null,"discount_label"?: string,"discount_note"?: string,"discount_status"?: string,"guest_changed_at"?: string | null,"guest_changes"?: number,"guest_name"?: string,"guest_phone"?: string | null,"guest_phone_hash"?: string | null,"id"?: string,"menu_id"?: string | null,"note"?: string,"number"?: number,"outlet_id"?: string,"qr_link_id"?: string | null,"reference"?: string,"settled_at"?: string | null,"status"?: string,"status_token"?: string,"subtotal"?: number,"table_label"?: string,"table_moved_from"?: string,"total"?: number,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -395,14 +395,14 @@ isOneToOne: false
                   ]
                 },"qr_links": {
                   Row: {
-                    "account_id": string,"code": string,"created_at": string,"id": string,"is_active": boolean,"label": string,"menu_id": string | null,"outlet_id": string,"updated_at": string
+                    "account_id": string,"code": string,"created_at": string,"id": string,"is_active": boolean,"is_table": boolean,"label": string,"menu_id": string | null,"outlet_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "account_id": string,"code": string,"created_at"?: string,"id"?: string,"is_active"?: boolean,"label"?: string,"menu_id"?: string | null,"outlet_id": string,"updated_at"?: string
+                    "account_id": string,"code": string,"created_at"?: string,"id"?: string,"is_active"?: boolean,"is_table"?: boolean,"label"?: string,"menu_id"?: string | null,"outlet_id": string,"updated_at"?: string
                   }
                   Update: {
-                    "account_id"?: string,"code"?: string,"created_at"?: string,"id"?: string,"is_active"?: boolean,"label"?: string,"menu_id"?: string | null,"outlet_id"?: string,"updated_at"?: string
+                    "account_id"?: string,"code"?: string,"created_at"?: string,"id"?: string,"is_active"?: boolean,"is_table"?: boolean,"label"?: string,"menu_id"?: string | null,"outlet_id"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -541,8 +541,16 @@ isOneToOne: false
               "menu_slug": string,"outlet_slug": string
             }[]
                            },
+"settle_table":
+{ Args: { "p_account": string,"p_orders"?: (string)[],"p_qr_link": string }; Returns: Json
+                           },
 "submit_feedback":
 { Args: { "p_client_hash": string,"p_comment": string,"p_consent_text": string,"p_contact_name": string,"p_contact_phone": string,"p_dish_ratings": Json,"p_menu_slug": string,"p_outlet_slug": string,"p_qr_code": string,"p_rating": number }; Returns: Json
+                           },
+"table_report":
+{ Args: { "p_account": string,"p_days": number }; Returns: {
+              "average": number,"label": string,"last_order_at": string,"orders": number,"outlet_id": string,"qr_link_id": string,"sales": number
+            }[]
                            },
 "user_id_by_email":
 { Args: { "p_email": string }; Returns: string

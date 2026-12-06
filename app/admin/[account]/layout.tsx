@@ -25,6 +25,7 @@ async function AccountFrame({ params, children }: { params: Params; children: Re
   const tabs: Tab[] = [
     { path: "", label: "Menus", icon: "menus" },
     ...(ordering ? [{ path: "orders/", label: "Orders", icon: "orders" as const, count: fresh?.count ?? 0 }] : []),
+    ...(ordering ? [{ path: "tables/", label: "Tables", icon: "tables" as const }] : []),
     { path: "qr/", label: "QR codes", icon: "qr" },
     ...(planAllows(account, "feedback") || user.isStaff ? [{ path: "feedback/", label: "Feedback", icon: "feedback" as const }] : []),
     ...(planAllows(account, "guest_list") || user.isStaff ? [{ path: "guests/", label: "Guest list", icon: "guests" as const }] : []),

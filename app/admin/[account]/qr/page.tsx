@@ -1,9 +1,11 @@
+import Link from "next/link";
 import type { Metadata } from "next";
 import { ActionForm, Submit } from "../../../../components/admin/action-form";
 import { Field, Pill } from "../../../../components/admin/shell";
 import { requireAccount, type AdminAccount } from "../../../../lib/admin/auth";
 import { qrSvg, qrUrl, siteUrl } from "../../../../lib/admin/qr";
-import { createQr, updateQr } from "../../../../lib/admin/qr-actions";
+import { createQr, createTableCodes, updateQr } from "../../../../lib/admin/qr-actions";
+import { byLabel } from "../../../../lib/admin-fields.mjs";
 
 export const metadata: Metadata = { title: "QR codes" };
 
@@ -14,17 +16,22 @@ export default async function QrPage({ params }: { params: Params }) {
   const { account: accountId } = await params;
   const { db, account } = await requireAccount(accountId);
   const [links, menus, totals, base] = await Promise.all([
-    db.from("qr_links").select("id, outlet_id, menu_id, code, label, is_active").eq("account_id", account.id).order("label"),
+    db.from("qr_links").select("id, outlet_id, menu_id, code, label, is_active, is_table").eq("account_id", account.id).order("label"),
     db.from("menus").select("id, outlet_id, title, published_version_id").eq("account_id", account.id).is("deleted_at", null).order("title"),
     db.rpc("qr_scan_totals", { p_account: account.id }),
     siteUrl(),
   ]);
   for (const r of [links, menus, totals]) if (r.error) throw new Error(`Could not load QR codes: ${r.error.message}`);
   const totalById = new Map(totals.data!.map(t => [t.qr_link_id, t]));
+  links.data!.sort((a, b) => byLabel(a.label, b.label));
   const images = await Promise.all(links.data!.map(l => qrSvg(qrUrl(base, l.code))));
 
   return <>
-    <p className="admin-lede">Print a code once; you can change where it leads at any time. Scans are counted per code.</p>
+    <p className="admin-lede">Print a code once; you can change where it leads at any time. Scans are counted per code. Give every table its own code, so each order shows its table.</p>
+    <p className="admin-actions">
+      {account.outlets.map(o => <Link key={o.id} className="admin-button secondary small" href={`/admin/${account.id}/qr/print/?venue=${o.id}`}>
+        Print table cards{account.outlets.length > 1 ? `: ${o.name}` : ""}</Link>)}
+    </p>
     <ul className="admin-list">
       {links.data!.map((link, index) => {
         const total = totalById.get(link.id);
@@ -36,6 +43,7 @@ export default async function QrPage({ params }: { params: Params }) {
             <div className="admin-row">
               <h2 className="grow" style={{ margin: 0 }}>{link.label || link.code}</h2>
               {!link.is_active && <Pill tone="off">Switched off</Pill>}
+              {link.is_active && !link.is_table && <Pill>Not a table</Pill>}
             </div>
             <p className="admin-muted" style={{ margin: "4px 0 10px" }}>
               {qrUrl(base, link.code)} · {total?.total ?? 0} scans, {total?.last_30_days ?? 0} in the last 30 days
@@ -50,6 +58,7 @@ export default async function QrPage({ params }: { params: Params }) {
                 <Field label="Label"><input name="label" defaultValue={link.label} required maxLength={60} /></Field>
                 <Destination account={account} menus={menus.data!} outletId={outlet?.id} menuId={link.menu_id} />
                 <label className="admin-check"><input type="checkbox" name="is_active" defaultChecked={link.is_active} /> Code works (untick to switch it off)</label>
+                <label className="admin-check"><input type="checkbox" name="is_table" defaultChecked={link.is_table} /> This code is on a table (shown on the table board)</label>
                 <Submit>Save</Submit>
               </ActionForm>
             </details>
@@ -57,12 +66,26 @@ export default async function QrPage({ params }: { params: Params }) {
         </li>;
       })}
     </ul>
+    <section className="admin-card" aria-labelledby="table-codes">
+      <h2 id="table-codes">Add table codes</h2>
+      <p className="admin-muted">One code for each table in one go, for example Table 1 to Table 20. Names the venue already has are skipped. Then print the table cards.</p>
+      <ActionForm action={createTableCodes.bind(null, account.id)}>
+        <div className="admin-grid three">
+          <Field label="Name" hint="Followed by the number"><input name="prefix" defaultValue="Table" required maxLength={50} /></Field>
+          <Field label="From"><input name="from" type="number" min={0} defaultValue={1} required /></Field>
+          <Field label="To"><input name="to" type="number" min={0} defaultValue={10} required /></Field>
+        </div>
+        <Destination account={account} menus={menus.data!} />
+        <Submit pendingText="Creating…">Create table codes</Submit>
+      </ActionForm>
+    </section>
     <section className="admin-card" aria-labelledby="new-qr">
       <h2 id="new-qr">New QR code</h2>
       <p className="admin-muted">One code per table lets feedback show which table it came from.</p>
       <ActionForm action={createQr.bind(null, account.id)} resetOnSuccess>
         <Field label="Label" hint="For example: Table 4, Entrance, Room service"><input name="label" required maxLength={60} /></Field>
         <Destination account={account} menus={menus.data!} />
+        <label className="admin-check"><input type="checkbox" name="is_table" defaultChecked /> This code is on a table (shown on the table board)</label>
         <Submit pendingText="Creating…">Create QR code</Submit>
       </ActionForm>
     </section>

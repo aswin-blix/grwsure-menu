@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {GUEST_SEGMENTS, csvCell, inSegment, segmentFrom, fitWithin, formatOptions, formatPricing, isValidSlug, monthStart, moveId, parseBulkDishes, parseMoney, parseOptions, parsePricing, parseTime, randomCode, slugify, strongEnough, temporaryPassword, toCsv} from "../lib/admin-fields.mjs";
+import {GUEST_SEGMENTS, MAX_TABLE_CODES, byLabel, csvCell, tableLabels, inSegment, segmentFrom, fitWithin, formatOptions, formatPricing, isValidSlug, monthStart, moveId, parseBulkDishes, parseMoney, parseOptions, parsePricing, parseTime, randomCode, slugify, strongEnough, temporaryPassword, toCsv} from "../lib/admin-fields.mjs";
 
 test("slugify makes a safe web address from a name", () => {
   assert.equal(slugify("Kaveri Kitchen, Adyar"), "kaveri-kitchen-adyar");
@@ -175,4 +175,19 @@ test("guest groups for marketing: only guests who may be contacted, by orders an
   assert.equal(segmentFrom("toString"), "all", "only known groups");
   assert.equal(segmentFrom(undefined), "all");
   assert.deepEqual(Object.keys(GUEST_SEGMENTS), ["all", "regulars", "lapsed", "new"]);
+});
+
+test("table codes: a run of names, skipping ones the venue has, within limits", () => {
+  assert.deepEqual(tableLabels("Table", 1, 3), {labels: ["Table 1", "Table 2", "Table 3"], skipped: []});
+  assert.deepEqual(tableLabels("  Table  ", 1, 3, ["table 2", "Menu"]), {labels: ["Table 1", "Table 3"], skipped: ["Table 2"]}, "case and spaces ignored");
+  assert.deepEqual(tableLabels("Room", 101, 102).labels, ["Room 101", "Room 102"]);
+  assert.ok("error" in tableLabels("", 1, 2));
+  assert.ok("error" in tableLabels("Table", 5, 1), "low to high");
+  assert.ok("error" in tableLabels("Table", 1.5, 3));
+  assert.ok("error" in tableLabels("Table", 1, MAX_TABLE_CODES + 1), "at most 100 at a time");
+  assert.equal(tableLabels("Table", 1, MAX_TABLE_CODES).labels.length, MAX_TABLE_CODES);
+});
+
+test("labels sort as people expect", () => {
+  assert.deepEqual(["Table 10", "Table 2", "table 1", "Bar"].sort(byLabel), ["Bar", "table 1", "Table 2", "Table 10"]);
 });
