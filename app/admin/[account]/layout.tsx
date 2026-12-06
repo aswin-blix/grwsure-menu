@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { AccountTabs, type Tab } from "../../../components/admin/account-tabs";
+import { OrderAlerts, OrderAlertsPrompt } from "../../../components/admin/order-alerts";
 import { AdminFrame, Brand, Notice, Pill, SignOut } from "../../../components/admin/shell";
 import { planAllows, requireAccount } from "../../../lib/admin/auth";
 
@@ -31,7 +32,7 @@ async function AccountFrame({ params, children }: { params: Params; children: Re
     ...(user.isStaff ? [{ path: "team/", label: "Team", icon: "team" as const }] : []),
   ];
   const status = account.status === "cancelled" ? "offline" : account.status;
-  return <div className="admin-app">
+  const page = <div className="admin-app">
     <header className="admin-top"><Brand /><SignOut /></header>
     <AccountTabs accountId={account.id} accountName={account.name} tabs={tabs}
       detail={[account.plan?.name ? `${account.plan.name} plan` : "No plan", account.status !== "active" ? status : ""].filter(Boolean).join(" · ")}
@@ -45,7 +46,10 @@ async function AccountFrame({ params, children }: { params: Params; children: Re
       {account.status === "cancelled" && <Notice><p>{user.isStaff
         ? "This customer is offline: guests see \"Menu not available\". Change the status in Settings to bring the menus back."
         : "Your menus are offline at the moment and guests can't see them. Please contact the GRWSURE team."}</p></Notice>}
+      {ordering && <OrderAlertsPrompt />}
       {children}
     </main>
   </div>;
+  // Alerts for new orders on every page, where the account takes orders.
+  return ordering ? <OrderAlerts accountId={account.id} initialCount={fresh?.count ?? 0}>{page}</OrderAlerts> : page;
 }

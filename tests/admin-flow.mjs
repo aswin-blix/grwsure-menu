@@ -472,6 +472,12 @@ try {
   const firstLabel = sql(`select label from public.qr_links where account_id = '${accountId}'`);
   sql(`update public.qr_links set label = 'Table 7' where account_id = '${accountId}'`);
   sql(`delete from public.sold_out where account_id = '${accountId}'`);
+  // The owner waits on another admin page; its first check finds nothing new to announce.
+  assert.equal((await context.request.get("/admin/not-an-account/orders/feed/")).status(), 404);
+  const firstCheck = page.waitForResponse(r => r.url().endsWith(`/admin/${accountId}/orders/feed/`));
+  await page.goto(`/admin/${accountId}/qr/`);
+  assert.deepEqual(await (await firstCheck).json(), { orders: [] });
+  await expect(page.locator(".admin-alert")).toHaveCount(0);
   // Without a table code a real restaurant's menu explains how to order and offers no buttons.
   guestPage = await guest(`/${SLUG}/menu/`);
   await expect(guestPage.getByText("To order, scan the QR code on your table.")).toBeVisible();
@@ -520,6 +526,32 @@ try {
   await expect(guestPage.locator("dialog[open]")).toHaveCount(0);
   await guestPage.screenshot({ path: "test-results/guest-order-status.png", fullPage: true });
   assert.equal(sql(`select total || '|' || table_label || '|' || guest_name || '|' || note || '|' || status from public.orders where account_id = '${accountId}'`), "620.00|Table 7|Asha|Less spicy please|new");
+
+  // New-order alert on the page the owner has open: banner with table and dishes, the count
+  // beside Orders and in the tab title, and a button to the Orders screen.
+  const alert = page.locator(".admin-alert");
+  await expect(alert).toContainText("New order #1 · Table 7", { timeout: 20_000 });
+  await expect(alert).toContainText("2× Veg Biryani, 1× Chicken Biryani (Full)");
+  await expect(page.locator(".admin-tabbar").getByRole("link", { name: /Orders/ })).toContainText("1 new");
+  await expect(page).toHaveTitle(/^\(1\) /);
+  await fits("New-order alert");
+  await page.screenshot({ path: "test-results/admin-order-alert-phone.png" });
+  await alert.getByRole("link", { name: "Open orders" }).click();
+  await expect(page).toHaveURL(new RegExp(`/admin/${accountId}/orders/$`));
+  await expect(alert).toHaveCount(0);
+  // Reloading does not announce the same order again.
+  await page.reload();
+  await page.waitForResponse(r => r.url().endsWith(`/admin/${accountId}/orders/feed/`));
+  await expect(alert).toHaveCount(0);
+  await expect(page.locator(".admin-tabbar").getByRole("link", { name: /Orders/ })).toContainText("1 new");
+  // The offer of system notifications stays away once declined.
+  const offer = page.locator(".admin-alerts-prompt");
+  await expect(offer.getByRole("button", { name: "Turn on" })).toBeVisible();
+  await offer.getByRole("button", { name: "Not now" }).click();
+  await expect(offer).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator(".admin-order").first()).toBeVisible();
+  await expect(offer).toHaveCount(0);
 
   // The owner's Orders screen shows it; accepting and serving update the guest's page.
   await page.goto(`/admin/${accountId}/orders/`);

@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, type ReactNode } from "react";
+import { useLiveOrders } from "./order-alerts";
 
 export type Tab = { path: string; label: string; icon: keyof typeof ICONS; count?: number };
 
@@ -31,6 +32,7 @@ export function AccountTabs({ accountId, accountName, detail, tabs, signOut }: {
   accountId: string; accountName: string; detail: string; tabs: Tab[]; signOut: ReactNode;
 }) {
   const pathname = usePathname();
+  const live = useLiveOrders();
   const more = useRef<HTMLDetailsElement>(null);
   const base = `/admin/${accountId}/`;
   const current = (tab: Tab) => tab.path === "" ? pathname === base || pathname.startsWith(base + "menus/") : pathname.startsWith(base + tab.path);
@@ -43,9 +45,10 @@ export function AccountTabs({ accountId, accountName, detail, tabs, signOut }: {
     return () => document.removeEventListener("pointerdown", close);
   }, []);
 
+  const count = (tab: Tab) => tab.icon === "orders" && live ? live.count : tab.count;
   const link = (tab: Tab) => <Link key={tab.path} href={base + tab.path} aria-current={current(tab) ? "page" : undefined}>
     <Icon name={tab.icon} /><span>{tab.label}</span>
-    {tab.count ? <em>{tab.count}<span className="admin-sr"> new</span></em> : null}
+    {count(tab) ? <em>{count(tab)}<span className="admin-sr"> new</span></em> : null}
   </Link>;
   const first = tabs.slice(0, 3), rest = tabs.slice(3);
   const inRest = rest.some(current);

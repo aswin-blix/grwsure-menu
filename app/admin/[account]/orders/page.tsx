@@ -57,7 +57,7 @@ export default async function OrdersPage({ params }: { params: Params }) {
   ];
 
   return <>
-    <OrdersLive newCount={waiting.length} />
+    <OrdersLive />
     {!allowed && <Notice><p>This plan doesn't include ordering, so guests can't order. You see this because you're GRWSURE staff.</p></Notice>}
     <div className="admin-page-head">
       <h2>Orders</h2>
