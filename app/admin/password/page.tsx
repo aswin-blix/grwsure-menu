@@ -11,10 +11,10 @@ export default function PasswordPage() {
 }
 
 async function PasswordForm() {
-  const { user } = await requireUser();
+  const { user } = await requireUser({ choosingPassword: true });
   return <div className="admin-login">
     <h1>Choose your password</h1>
-    <p className="admin-lede">For {user.email}. Use at least 10 characters, with letters and at least one number.</p>
+    <p className="admin-lede">{user.mustChangePassword ? "You signed in with a temporary password. Choose your own to continue. " : ""}For {user.email}. Use at least 10 characters, with letters and at least one number.</p>
     <div className="admin-card">
       <ActionForm action={setPassword}>
         {/* Lets password managers save the new password against the right account. */}

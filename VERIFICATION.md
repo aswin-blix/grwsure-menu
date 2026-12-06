@@ -51,3 +51,10 @@ All standard and event categories now contain exactly three dishes. The standard
 ## Agent handoff documentation — 15 October 2026
 
 Documentation-only change: added AI-HANDOFF.md, linked it from README.md and AGENTS.md, and clarified historical verification records. Local documentation links resolve. All 15 unit tests, strict TypeScript and the Pages-prefixed production build passed. Browser tests were not rerun for this documentation-only change; the preceding functional release had passed local and live browser checks.
+
+## Push notifications and team logins — 6 December 2026
+
+Since October the project became the multi-restaurant service; AI-HANDOFF.md and DEPLOY.md hold the current state and the dated live checks. Local validation on 6 December 2026, on branch `ui-revamp`:
+
+- New-order push notifications (live since commit ed6b949): npm test 57 unit tests passed at that commit, npm run test:db passed (including tests/db/push.test.sql), tests/browser/site.spec.ts 26 passed against `next start`, tests/server-pages.mjs passed, and npm run test:admin passed five times in a row; it decrypts the pushes sent to a stand-in push service and checks that a manager of another restaurant receives nothing. The guest menu measured 213 KB and 0.59 s on the throttled phone profile, unchanged. Live: the owner reported a real order reaching a locked Android phone.
+- Team logins with temporary passwords (not yet live): npm test 58 passed, npm run test:db passed, strict TypeScript and the production build passed, site.spec.ts 26 passed, server-pages passed, and npm run test:admin passed three times in a row after its new steps were added (one earlier run timed out at an unrelated early step, see AI-HANDOFF.md).

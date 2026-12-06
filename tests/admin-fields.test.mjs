@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {csvCell, fitWithin, formatOptions, formatPricing, isValidSlug, monthStart, moveId, parseBulkDishes, parseMoney, parseOptions, parsePricing, parseTime, randomCode, slugify, toCsv} from "../lib/admin-fields.mjs";
+import {csvCell, fitWithin, formatOptions, formatPricing, isValidSlug, monthStart, moveId, parseBulkDishes, parseMoney, parseOptions, parsePricing, parseTime, randomCode, slugify, strongEnough, temporaryPassword, toCsv} from "../lib/admin-fields.mjs";
 
 test("slugify makes a safe web address from a name", () => {
   assert.equal(slugify("Kaveri Kitchen, Adyar"), "kaveri-kitchen-adyar");
@@ -139,4 +139,20 @@ test("parseTime accepts 24-hour times and rejects the rest", () => {
   assert.equal(parseTime(""), null);
   assert.equal(parseTime(null), null);
   for (const bad of ["24:00", "7:00", "12:60", "noon", "07-00"]) assert.equal(parseTime(bad), undefined, bad);
+});
+
+test("temporary passwords are readable, follow the password rule and differ every time", () => {
+  const seen = new Set();
+  for (let i = 0; i < 200; i++) {
+    const password = temporaryPassword();
+    assert.match(password, /^[a-hjkmnp-z2-9]{4}-[a-hjkmnp-z2-9]{4}-[a-hjkmnp-z2-9]{4}$/);
+    assert.equal(strongEnough(password), true);
+    seen.add(password);
+  }
+  assert.equal(seen.size, 200);
+  // A source of only digits or only letters is retried until both appear.
+  let calls = 0;
+  const fill = bytes => { calls++; return bytes.fill(calls < 3 ? 23 : 0).map((_, i) => calls < 3 ? 23 : i * 7); };
+  assert.equal(strongEnough(temporaryPassword(fill)), true);
+  assert.deepEqual(["short1", "longenoughpassword", "1234567890", "abcdefghi1", null].map(strongEnough), [false, false, false, true, false]);
 });

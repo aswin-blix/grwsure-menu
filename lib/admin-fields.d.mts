@@ -15,3 +15,5 @@ export function formatOptions(options: unknown): string;
 export type BulkDish = { name: string; detail: string; price: number | null; options: DishOption[]; veg: boolean | null; tags: string[] };
 export function parseBulkDishes(raw: unknown): { groups: { category: string | null; dishes: BulkDish[] }[]; count: number; errors: { line: number; message: string }[] };
 export function parseTime(raw: unknown): string | null | undefined;
+export function strongEnough(password: unknown): boolean;
+export function temporaryPassword(fill?: (bytes: Uint8Array) => Uint8Array): string;

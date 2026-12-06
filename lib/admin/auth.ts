@@ -11,6 +11,8 @@ export type AdminUser = {
   id: string;
   email: string;
   isStaff: boolean;
+  /** Signed in with a temporary password from staff: must choose their own before anything else. */
+  mustChangePassword: boolean;
   accounts: { id: string; name: string; role: string }[];
 };
 
@@ -49,6 +51,8 @@ async function loadUser() {
     id: claims.sub,
     email: typeof claims.email === "string" ? claims.email : "",
     isStaff: Boolean(staff.data),
+    // app_metadata is written only by the server, so a user can't clear this themselves.
+    mustChangePassword: (claims.app_metadata as { must_change_password?: boolean } | undefined)?.must_change_password === true,
     accounts: memberships.data
       .filter(m => !m.accounts.deleted_at)
       .map(m => ({ id: m.accounts.id, name: m.accounts.name, role: m.role }))
@@ -59,10 +63,17 @@ async function loadUser() {
 
 const currentSession = cache(loadUser);
 
-/** For pages: the signed-in user and their database client, or a redirect to sign in. */
-export async function requireUser() {
+const PASSWORD_PAGE = "/admin/password/";
+
+/**
+ * For pages: the signed-in user and their database client, or a redirect to sign in. Someone
+ * holding a temporary password is sent to choose their own first (the password page itself
+ * passes `choosingPassword`).
+ */
+export async function requireUser({ choosingPassword = false } = {}) {
   const session = await currentSession();
   if (!session) redirect("/admin/login/");
+  if (session.user.mustChangePassword && !choosingPassword) redirect(PASSWORD_PAGE);
   return session;
 }
 
@@ -98,6 +109,7 @@ const accountFor = cache(loadAccount);
 export async function requireAccount(accountId: string) {
   const session = await accountFor(accountId);
   if (!session) redirect("/admin/login/");
+  if (session.user.mustChangePassword) redirect(PASSWORD_PAGE);
   if (!session.account) notFound();
   return { db: session.db, user: session.user, account: session.account };
 }
@@ -106,6 +118,7 @@ export async function requireAccount(accountId: string) {
 export async function authoriseAccount(accountId: unknown) {
   const session = await accountFor(String(accountId));
   if (!session) throw new AdminError("Your session has ended. Please sign in again.");
+  if (session.user.mustChangePassword) throw new AdminError("Please choose your own password first.");
   if (!session.account) throw new AdminError("You don't have access to this restaurant.");
   return { db: session.db, user: session.user, account: session.account };
 }
@@ -114,6 +127,7 @@ export async function authoriseAccount(accountId: unknown) {
 export async function authoriseUser() {
   const session = await currentSession();
   if (!session) throw new AdminError("Your session has ended. Please sign in again.");
+  if (session.user.mustChangePassword) throw new AdminError("Please choose your own password first.");
   return session;
 }
 
@@ -121,6 +135,7 @@ export async function authoriseUser() {
 export async function authoriseStaff() {
   const session = await currentSession();
   if (!session) throw new AdminError("Your session has ended. Please sign in again.");
+  if (session.user.mustChangePassword) throw new AdminError("Please choose your own password first.");
   if (!session.user.isStaff) throw new AdminError("Only the GRWSURE team can do this.");
   return session;
 }

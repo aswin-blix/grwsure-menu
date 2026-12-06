@@ -730,9 +730,73 @@ try {
   // ---- Staff invites a new person; the email link sets a password -----------------------
   await page.goto(`/admin/${accountId}/team/`);
   await expect(page.getByText(OWNER.email)).toBeVisible();
-  await page.getByLabel("Email").fill(INVITEE);
+  await page.locator("section[aria-labelledby=invite-heading]").getByLabel("Email").fill(INVITEE);
   await page.getByRole("button", { name: "Send invitation" }).click();
   await expect(page.locator(".admin-message").filter({ hasText: "Invitation sent" })).toBeVisible();
+
+  // Without email: staff creates a manager's login with a temporary password, shown once.
+  const TEMP = "admin-test-temp@example.test";
+  const addSection = page.locator("section[aria-labelledby=add-heading]");
+  await addSection.getByLabel("Email").fill(TEMP);
+  await addSection.getByRole("button", { name: "Create login" }).click();
+  const created = addSection.locator(".admin-message");
+  await expect(created).toContainText(`Login created for ${TEMP}. Temporary password:`);
+  const firstTemp = /Temporary password: ([a-z0-9-]{14})/.exec(await created.textContent())[1];
+  assert.equal(sql(`select m.role from public.memberships m join auth.users u on u.id = m.user_id where u.email = '${TEMP}' and m.account_id = '${accountId}'`), "manager");
+  await fits("Team with a temporary password");
+  await page.screenshot({ path: "test-results/admin-team-temporary-password.png" });
+  // An existing login only gets access; its password is left alone.
+  await addSection.getByLabel("Email").fill(OWNER.email);
+  await addSection.getByRole("button", { name: "Create login" }).click();
+  await expect(addSection.locator(".admin-message")).toContainText(`${OWNER.email} already had a login`);
+  // The manager signs in with it and must choose their own password before anything else.
+  const tempContext = await browser.newContext({ baseURL: base, viewport: { width: 390, height: 844 } });
+  const tempPage = await tempContext.newPage();
+  const signInAs = async (email, password) => {
+    await tempPage.goto("/admin/login/");
+    await tempPage.getByLabel("Email").fill(email);
+    await tempPage.getByLabel("Password").fill(password);
+    await tempPage.getByRole("button", { name: "Sign in" }).click();
+  };
+  await signInAs(TEMP, firstTemp);
+  await expect(tempPage).toHaveURL(/\/admin\/password\/$/);
+  await expect(tempPage.getByText("You signed in with a temporary password.")).toBeVisible();
+  await tempPage.goto(`/admin/${accountId}/orders/`);
+  await expect(tempPage).toHaveURL(/\/admin\/password\/$/, { timeout: 10_000 });
+  await tempPage.getByLabel("New password").fill(firstTemp);
+  await tempPage.getByLabel("Type it again").fill(firstTemp);
+  await tempPage.getByRole("button", { name: "Save password" }).click();
+  await expect(tempPage.locator(".admin-message.is-error")).toContainText("different from your current one");
+  await tempPage.getByLabel("New password").fill("Manager2026own");
+  await tempPage.getByLabel("Type it again").fill("Manager2026own");
+  await tempPage.getByRole("button", { name: "Save password" }).click();
+  await expect(tempPage.getByText("Your password is saved.")).toBeVisible();
+  assert.equal(sql(`select raw_app_meta_data->>'must_change_password' from auth.users where email = '${TEMP}'`), "false");
+  await tempPage.goto(`/admin/${accountId}/orders/`);
+  await expect(tempPage.getByRole("heading", { level: 1, name: "Admin Test Bistro" })).toBeVisible();
+  // Staff can issue a new temporary password; the old one stops working and the change is required again.
+  page.once("dialog", d => d.accept());
+  const tempRow = page.locator(".admin-list > li").filter({ hasText: TEMP });
+  await tempRow.getByRole("button", { name: "New temporary password" }).click();
+  const resetMessage = tempRow.locator(".admin-message").filter({ hasText: "temporary password" });
+  await expect(resetMessage).toContainText(`New temporary password for ${TEMP}:`);
+  const secondTemp = /: ([a-z0-9-]{14}) —/.exec(await resetMessage.textContent())[1];
+  assert.notEqual(secondTemp, firstTemp);
+  await tempContext.clearCookies();
+  await signInAs(TEMP, "Manager2026own");
+  await expect(tempPage.locator(".admin-message.is-error")).toContainText("don't match");
+  await signInAs(TEMP, secondTemp);
+  await expect(tempPage).toHaveURL(/\/admin\/password\/$/);
+  await tempContext.close();
+  // Staff logins can't be reset from a restaurant's team.
+  const staffMember = userId(STAFF.email);
+  sql(`insert into public.memberships (account_id, user_id, role) values ('${accountId}', '${staffMember}', 'manager')`);
+  await page.reload();
+  page.once("dialog", d => d.accept());
+  const staffRow = page.locator(".admin-list > li").filter({ hasText: STAFF.email });
+  await staffRow.getByRole("button", { name: "New temporary password" }).click();
+  await expect(staffRow.locator(".admin-message").filter({ hasText: "staff" })).toContainText("GRWSURE staff login");
+  sql(`delete from public.memberships where account_id = '${accountId}' and user_id = '${staffMember}'`);
   // Each device controls its own notifications from Settings.
   await page.goto(`/admin/${accountId}/settings/`);
   await expect(page.getByRole("heading", { name: "New-order notifications" })).toBeVisible();

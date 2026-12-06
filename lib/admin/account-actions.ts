@@ -1,7 +1,7 @@
 "use server";
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
-import { slugify } from "../admin-fields.mjs";
+import { slugify, temporaryPassword } from "../admin-fields.mjs";
 import type { Database } from "../supabase/database.types";
 import { serviceClient } from "../supabase/server";
 import { AdminError, authoriseAccount, authoriseStaff, isUuid } from "./auth";
@@ -176,6 +176,60 @@ export async function inviteMember(accountId: string, _state: ActionState, form:
     const invited = await addMember(session.account.id, email, role);
     refresh();
     return invited ? `Invitation sent to ${email}. The link works for one hour.` : `${email} already had a login and can now manage this account.`;
+  });
+}
+
+/**
+ * Staff: a login for someone without sending email (until the email provider is set up, or
+ * for people without email access). The server makes a temporary password and shows it once;
+ * the person must choose their own when they first sign in. An existing login is only given
+ * access: its password is never changed here.
+ */
+export async function addMemberWithPassword(accountId: string, _state: ActionState, form: FormData): Promise<ActionState> {
+  return attempt(async () => {
+    await authoriseStaff();
+    const session = await authoriseAccount(accountId);
+    const email = text(form, "email", { required: true, label: "an email address", max: 200 }).toLowerCase();
+    const role = oneOf(form, "role", ROLES, "a role");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new AdminError("Please enter a valid email address.");
+    const admin = serviceClient();
+    const existing = (await admin.rpc("user_id_by_email", { p_email: email })).data as string | null;
+    let userId = existing, password = "";
+    if (!userId) {
+      password = temporaryPassword();
+      const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true, app_metadata: { must_change_password: true } });
+      if (error || !data.user) {
+        console.error("create login failed", error?.status, error?.message);
+        throw new AdminError("The login could not be created. Please check the address and try again.");
+      }
+      userId = data.user.id;
+    }
+    check(await admin.from("memberships").upsert({ account_id: session.account.id, user_id: userId, role }, { onConflict: "account_id,user_id" }));
+    refresh();
+    return password
+      ? `Login created for ${email}. Temporary password: ${password} — shown only now. Give it to them by phone or message; they choose their own when they first sign in at /admin/login/.`
+      : `${email} already had a login and can now manage this account with their usual password.`;
+  });
+}
+
+/** Staff: a new temporary password for a team member who can't sign in (no email needed). */
+export async function setTemporaryPassword(accountId: string, userId: string, email: string, _state: ActionState, _form: FormData): Promise<ActionState> {
+  return attempt(async () => {
+    const { db } = await authoriseStaff();
+    await authoriseAccount(accountId);
+    if (!isUuid(userId)) throw new AdminError("This person could not be found.");
+    const member = check(await db.from("memberships").select("user_id").eq("account_id", accountId).eq("user_id", userId).maybeSingle());
+    if (!member.data) throw new AdminError("This person is no longer on the team.");
+    // GRWSURE staff manage their own passwords.
+    const staff = check(await serviceClient().from("staff").select("user_id").eq("user_id", userId).maybeSingle());
+    if (staff.data) throw new AdminError("This is a GRWSURE staff login; its password can't be changed here.");
+    const password = temporaryPassword();
+    const { error } = await serviceClient().auth.admin.updateUserById(userId, { password, app_metadata: { must_change_password: true } });
+    if (error) {
+      console.error("temporary password failed", error.status, error.message);
+      throw new AdminError("The password could not be changed. Please try again.");
+    }
+    return `New temporary password for ${email}: ${password} — shown only now. They choose their own when they next sign in.`;
   });
 }
 

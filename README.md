@@ -1,6 +1,6 @@
 # GRWSURE Smart QR Menu — client presentation
 
-A responsive, animated Next.js presentation built from the supplied restaurant catalog, and the multi-restaurant menu service behind it: one deployment and one Supabase database for many restaurants, with QR links, feedback, an opt-in guest list, ordering from the table and an admin. It is live at https://grwsure-menu.vercel.app (Vercel, production from main) with the production Supabase database; [DEPLOY.md](DEPLOY.md) records the deployment, and [AI-HANDOFF.md](AI-HANDOFF.md) the setup and the 6 December 2026 UI redesign.
+A responsive, animated Next.js presentation built from the supplied restaurant catalog, and the multi-restaurant menu service behind it: one deployment and one Supabase database for many restaurants, with QR links, feedback, an opt-in guest list, ordering from the table, an admin and new-order push notifications to the restaurant's phones. It is live at https://grwsure-menu.vercel.app (Vercel, production from main) with the production Supabase database; [DEPLOY.md](DEPLOY.md) records the deployment, and [AI-HANDOFF.md](AI-HANDOFF.md) the setup and the 6 December 2026 UI redesign.
 
 ## Continuing with another coding agent
 
@@ -49,7 +49,7 @@ npm run test:e2e
 npm run build
 ```
 
-For the Pages-equivalent build and browser check on main, follow [GITHUB-PAGES.md](GITHUB-PAGES.md). On the multi-restaurant branch, run `npm run test:db`, then `npm run build`, `node tests/server-pages.mjs` and `npm run test:admin` with local Supabase running. The restaurant admin is at /admin/ (see AI-HANDOFF.md for creating the first staff login).
+The GitHub Pages build is retired ([GITHUB-PAGES.md](GITHUB-PAGES.md) is kept for history). Run `npm test` and `npm run test:db`, then `npm run build`, `node tests/server-pages.mjs` and `npm run test:admin` with local Supabase running. The restaurant admin is at /admin/ (see DEPLOY.md for the first staff login; staff then add owners and managers from each customer's Team tab).
 
 Browser tests use installed Microsoft Edge in headless mode. To use a different installed Playwright browser channel, set PLAYWRIGHT_CHANNEL (for example, chromium after installing that Playwright browser). Screenshots and test output are generated under test-results/.
 

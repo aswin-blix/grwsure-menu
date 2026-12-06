@@ -1,6 +1,8 @@
 "use server";
 import { redirect } from "next/navigation";
 import { sessionClient } from "../supabase/session";
+import { strongEnough } from "../admin-fields.mjs";
+import { serviceClient } from "../supabase/server";
 import { attempt, text, type ActionState } from "./form";
 import { AdminError } from "./auth";
 import { forgetThisBrowser } from "../push";
@@ -47,7 +49,7 @@ export async function setPassword(_state: ActionState, form: FormData): Promise<
   const result = await attempt(async () => {
     const password = String(form.get("password") ?? "");
     const confirm = String(form.get("confirm") ?? "");
-    if (password.length < 10 || !/[a-z]/i.test(password) || !/\d/.test(password)) {
+    if (!strongEnough(password)) {
       throw new AdminError("Please use at least 10 characters, with letters and at least one number.");
     }
     if (password !== confirm) throw new AdminError("The two passwords don't match.");
@@ -59,6 +61,14 @@ export async function setPassword(_state: ActionState, form: FormData): Promise<
       throw new AdminError(error.code === "same_password"
         ? "Please choose a password different from your current one."
         : error.code === "weak_password" ? "Please choose a stronger password." : "Your password could not be saved. Please try again.");
+    }
+    // A temporary password from staff has now been replaced: lift the requirement, and renew
+    // the session so its token no longer carries it.
+    const meta = data.claims.app_metadata as { must_change_password?: boolean } | undefined;
+    if (meta?.must_change_password) {
+      const cleared = await serviceClient().auth.admin.updateUserById(data.claims.sub, { app_metadata: { must_change_password: false } });
+      if (cleared.error) throw new AdminError("Your password is saved, but please sign in again.");
+      await db.auth.refreshSession();
     }
   });
   if (result?.error) return result;
