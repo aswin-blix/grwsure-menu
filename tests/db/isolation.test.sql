@@ -155,6 +155,11 @@ select t.eq((select count(*) from public.guest_menus('restaurant-a')), 0, 'guest
 select t.eq((select (public.guest_menu('restaurant-a', 'menu') is null)::int), 1, 'guest sees no snapshot yet');
 select t.eq((select count(*) from public.outlets), 3, 'guest can resolve outlet addresses');
 do $$ begin
+  -- The tables themselves: never, published or not (drafts of title, dates and hours live there).
+  begin perform count(*) from public.menus; perform t.fail('guest read the menus table');
+  exception when insufficient_privilege then null; end;
+  begin perform count(*) from public.menu_versions; perform t.fail('guest read menu versions');
+  exception when insufficient_privilege then null; end;
   begin perform public.guest_addresses(); perform t.fail('guest listed every address');
   exception when insufficient_privilege then null; end;
   begin perform count(*) from public.dishes; perform t.fail('guest read draft dishes');

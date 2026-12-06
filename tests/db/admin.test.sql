@@ -111,7 +111,8 @@ select t.eq((select count(*) from public.qr_links), 0, 'B cannot list A QR codes
 update public.outlets set name = 'Hijacked' where id = 'a0000000-0000-0000-0000-0000000000a1';
 select t.eq((select count(*) from public.outlets where name = 'Hijacked'), 0, 'B cannot rename A');
 update public.menus set title = 'Hijacked' where id = 'a0000000-0000-0000-0000-0000000000c2';
-select t.eq((select count(*) from public.menu_versions), 1, 'B sees only the live version of A, like any guest, not its history');
+select t.eq((select count(*) from public.menu_versions), 0, 'B reads none of A''s versions (guests read published menus through guest_menu)');
+select t.eq((select count(*) from public.menus), 0, 'nor A''s menus');
 commit;
 
 -- ---- Staff can change a venue address and demo flag -------------------------
