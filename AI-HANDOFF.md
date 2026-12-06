@@ -14,7 +14,7 @@ GRWSURE Smart QR Menu is a client-facing presentation with four functional, stat
 - The old GitHub Pages site (https://aswin-blix.github.io/grwsure-menu/) keeps serving its last deployment for codes printed before 6 December 2026.
 - Homepage QR sections: #demo and #event-menus.
 - Owner's working checkout: D:\AswinBlix\Projects\others\grwsure-menu
-- Last functional change before this documentation: 5bd05f9, exactly three dishes per category. That revision was deployed and its live browser checks passed. Recheck Git history and deployment status rather than assuming this remains HEAD.
+- Last deployed change (6 December 2026): the UI redesign of the homepage, guest menus and admin, live on https://grwsure-menu.vercel.app (see "UI redesign"). Recheck Git history and deployment status rather than assuming this remains HEAD.
 
 Photos are deliberately placeholders; the owner will supply them later.
 
@@ -102,7 +102,7 @@ For the admin, create a local staff login, then sign in at http://localhost:3000
 npm run admin:staff -- --email you@example.test --password 'ChooseOne2026'
 ```
 
-## UI redesign (branch `ui-revamp`, started 6 December 2026; not on main, not pushed)
+## UI redesign (started 6 December 2026 on branch `ui-revamp`; live on main since 6 December 2026)
 
 The owner asked for a full redesign of the homepage, guest menus and admin: more interactive and professional, using Framer Motion, three.js and GSAP where they help, responsive and friendly on phones, with no loss of speed. The owner approved a sample page first (design-preview/index.html, untracked).
 
@@ -129,13 +129,16 @@ The owner asked for a full redesign of the homepage, guest menus and admin: more
   - Menu editor: dish rows with photo or placeholder, an on/off sold-out switch and Edit; the less-used tools are one "Menu tools" list; Publish sits in a right-hand column when the main area is 900px or wider, otherwise a bar above the bottom tabs.
   - Checked at 360, 768 and 1280px on every admin page (no sideways scrolling, tap targets 40px or more apart from text links inside sentences), and the auto-refresh never brings back the loading line. npm run test:admin now taps Preparing and Done on the phone board and checks the side bar, bottom tabs, three columns and Publish column at 768, 1280 and 1920px.
   - Measured 6 December 2026 (throttled phone profile, local `next start`, before = commit bd3ea46): admin sign-in 305 KB and largest paint 0.67 s before, 212 KB and 0.57 s after; /admin/forgot/ 302 KB to 208 KB. The guest menu is unchanged at 213 KB.
-- Each phase: phone first, tap targets of 40px or more. Going live still needs the owner's approval.
+- Each phase: phone first, tap targets of 40px or more.
+- Went live on 6 December 2026 with the owner's "go live": main fast-forwarded from 13ccb21 to 1a8b614 (`ui-revamp` pushed too), then a follow-up fix for the sign-in page's label spacing. No migrations or environment changes were needed. The GitHub checks (`Checks`, ci.yml) passed and Vercel reported the production deployment complete. Checked live without signing in: the homepage, /demo/, the three festival menus, /kaveri-kitchen/ and its menu, and /admin/login/ load (200) and /admin/ redirects to sign-in; /q/kkmenu/, /q/kkxmas/, /q/kkindian/ and /q/kkdiwali/ redirect to their menus; the live festival and demo QR images decode to grwsure-menu.vercel.app addresses; on a 390px phone profile the pages have no sideways scrolling, no failed requests or page errors, and the sticky bars blur. The signed-in admin and a real order were not checked live (no production login was used); they passed locally against the local database.
+- Still open: a look at the redesign on a real phone, and a real order on the live site with the new admin.
+- Noticed during the live check (not caused by the redesign, which changed no routes): unknown addresses such as /no-such-place/ or /kaveri-kitchen/no-such-menu/ show "This page could not be found" but return HTTP 200 instead of 404, probably because the not-found result comes after streaming has started (Cache Components). Harmless for guests, and search indexing is off; worth fixing so links report 404.
 - Since 6 December 2026 the homepage's festival QR images and public/images/demo-qr.* encode https://grwsure-menu.vercel.app addresses (lib/event-menus.mjs, lib/demo-menu.mjs, regenerated with npm run generate:qr); the github.io addresses keep working for codes printed earlier.
 - Tests: tests/browser/site.spec.ts was rewritten for the new homepage (run it against `next start -p 3100` when a `next dev` is already running in this folder, since Next refuses a second dev server); tests/server-pages.mjs has a new homepage block. site.spec.ts also checks the demo and festival menus at 320, 390 and 1280px for overflow, tap sizes and the sticky category bar.
 
 ## Decisions to preserve
 
-1. Hosting (main): GitHub Pages for the static demo. On the multi-restaurant branch the owner chose Vercel with Supabase (5 December 2026, see DEPLOY.md); once merged, Vercel deploys main and GitHub Pages only keeps its last deployment.
+1. Hosting: Vercel with Supabase, chosen by the owner on 5 December 2026 (see DEPLOY.md); Vercel deploys main. The earlier GitHub Pages site only keeps its last deployment, for codes printed before the move.
 2. Each menu has a separate permanent URL and QR code. Editing dishes does not require a new QR. Never silently change slugs or the public domain.
 3. Exactly three dishes per category, including the standard presentation preview. Current totals: standard 9, Christmas 18, Indian Special 12, Diwali 12. Highlighted specials reuse dishes, not a fourth category item. Vegetarian filtering can show fewer.
 4. No search boxes. Keep category/section navigation and vegetarian filtering.
@@ -156,7 +159,9 @@ Stack versions are pinned in package.json/package-lock.json: Next.js 16.5.0 App 
 | Design tokens and base styles | app/globals.css; homepage styles in app/home.css; guest styles in components/guest/guest.css; admin styles in app/admin/admin.css |
 | Standard menu page and styles | app/demo/ |
 | Statically generated event routes | app/menus/[slug]/page.tsx |
-| Shared event rendering / themes | app/menus/event-menu-view.tsx, app/menus/events.css |
+| Guest menus (standard, event, ordering, order status) and their styles | components/guest/*.tsx, components/guest/guest.css (event themes: `.event-menu[data-theme=…]`) |
+| Homepage sections, 3D QR hero, guest journey | components/home/ (home.tsx, qr-stage.tsx, qr-scene.ts, journey.tsx), app/home.css |
+| Admin pages, navigation, orders board | app/admin/, components/admin/ (shell.tsx, account-tabs.tsx, order-board.tsx), app/admin/admin.css |
 | Menu content and editing instructions | content/menus/*.json, content/menus/README.md |
 | Event registration and canonical QR URLs | lib/event-menus.mjs |
 | Standard dishes, specials, computed offer | lib/demo-menu.mjs |
@@ -164,17 +169,17 @@ Stack versions are pinned in package.json/package-lock.json: Next.js 16.5.0 App 
 | Type declarations for JS data exports | lib/*.d.mts |
 | Asset base-path helper | lib/assets.ts |
 | Optional photo + load-error fallback | components/dish-image.tsx |
-| QR collection / decorative motifs | components/event-menu-cards.tsx, components/event-motif.tsx |
+| Festival QR cards / decorative motifs | components/home/home.tsx (#event-menus), components/event-motif.tsx |
 | QR generation | scripts/generate-qr.mjs |
 | Generated, tracked QR SVG/PNG files | public/images/*-qr.* |
 | Future real dish photos | public/images/menu/ |
 | Original PDF crops / local fonts | public/images/, public/fonts/ |
-| Static export settings | next.config.ts |
-| Publication | .github/workflows/pages.yml on main; Vercel plus .github/workflows/ci.yml (checks only) on the multi-restaurant branch |
+| Next.js settings (server mode, Cache Components) | next.config.ts |
+| Publication | Vercel (production from main, previews for other branches); .github/workflows/ci.yml runs checks only. pages.yml was removed. |
 
 JSON imports use import attributes: with {type:"json"}. Keep the corresponding declaration files aligned with changes to exported data shapes.
 
-The event route uses generateStaticParams and dynamicParams=false. This is a static export, not a server deployment. No API routes, server persistence or secrets are required. Motion handles animation; GSAP is not installed.
+The JSON event routes (app/menus/[slug]/) use generateStaticParams and dynamicParams=false. The site runs in Next.js server mode on Vercel with Supabase (see DEPLOY.md). Motion animates the guest order sheet; GSAP drives the homepage journey on wide screens; three.js draws the homepage QR hero and the order-status dish, each loaded only on capable devices.
 
 ## Editing content and images
 
@@ -235,18 +240,15 @@ No lint script is currently defined. Do not invent a successful lint result.
 
 ## Publishing and live verification
 
-Pushing to main triggers GitHub Actions and publishes the public site. Treat a push as deployment. Follow the current user's authorization; prior successful deployments are history, not unlimited authorization for unrelated changes.
+Pushing to main publishes the public site: Vercel builds production from main (and a preview for every other pushed branch), and GitHub Actions runs .github/workflows/ci.yml, which only checks (npm ci, unit tests, typecheck, database tests, build). Treat a push as deployment. Follow the current user's authorization; prior successful deployments are history, not unlimited authorization for unrelated changes. A migration in supabase/migrations/ must reach production before or with the code that needs it (DEPLOY.md).
 
-On the multi-restaurant branch, Vercel builds a preview for every pushed branch and production from main, and .github/workflows/ci.yml only runs checks (`gh run list --workflow ci.yml`). The rest of this section describes main before the merge.
-
-The workflow runs npm ci, unit tests, typecheck, and a static build using the base path from actions/configure-pages. It uploads out/ and deploys via actions/deploy-pages. It does not run browser tests; run those locally before publishing relevant UI changes.
-
-```powershell
-gh run list --repo aswin-blix/grwsure-menu --workflow pages.yml --limit 3 --json databaseId,status,conclusion,headSha,url
-gh run watch RUN_ID --repo aswin-blix/grwsure-menu --interval 20 --exit-status
+```bash
+gh run list --repo aswin-blix/grwsure-menu --branch main --limit 3
+gh run watch RUN_ID --repo aswin-blix/grwsure-menu --exit-status
+gh api repos/aswin-blix/grwsure-menu/commits/SHA/status --jq '.statuses[] | "\(.context) \(.state) \(.description)"'   # Vercel's deployment status
 ```
 
-Select the run matching the pushed commit. A successful workflow verifies deployment; then check the actual live pages for changed behavior. Local tests do not prove a deployed page is current. Live-check the relevant dish counts, missing resources, QR destinations and mobile layout before claiming those passed in production.
+A successful check run and Vercel status verify the build; then check the live pages on https://grwsure-menu.vercel.app for the changed behavior. Local tests do not prove a deployed page is current. The CI run does not run browser tests; run those locally (npm run test:e2e against `next start`, node tests/server-pages.mjs, npm run test:admin with local Supabase).
 
 QR generation: npm run generate:qr. Canonical standard URL is in lib/demo-menu.mjs; event URLs are in lib/event-menus.mjs. If hosting changes, update both, regenerate all QR assets and preserve redirects where printed codes exist. A Vercel deployment alone does not redirect existing GitHub Pages QR links.
 
@@ -269,7 +271,7 @@ Never commit node_modules/, .next/, out/, test-results/, playwright-report/, env
 - [content/menus/README.md](content/menus/README.md): owner content/photo edits.
 - [DEPLOY.md](DEPLOY.md): production Supabase and Vercel setup, step by step.
 - [QR-DEMO.md](QR-DEMO.md): menu URLs and QR lifecycle.
-- [GITHUB-PAGES.md](GITHUB-PAGES.md): hosting configuration.
+- [GITHUB-PAGES.md](GITHUB-PAGES.md): retired GitHub Pages setup, kept for history (the github.io site still serves its last deployment).
 - [ASSETS.md](ASSETS.md): asset provenance.
 - [VERIFICATION.md](VERIFICATION.md): historical checks. Older sections describe earlier builds, including removed search; they are not the current feature specification.
 - [AGENTS.md](AGENTS.md): contributor rules, with a Next-generated block to preserve.

@@ -43,7 +43,7 @@ Christmas is now a curated three-dish-per-category adaptation of the supplied po
 
 Edit content/menus/*.json (registered in lib/event-menus.mjs). Each entry supplies a unique lowercase hyphenated slug, theme, title, introduction, pricing, highlight and menu sections. Dish prices are optional for buffet menus. veg: true means vegetarian; false means non-vegetarian; omit it when ingredients need confirmation.
 
-The shared route app/menus/[slug]/page.tsx statically exports every configured menu. EventMenuCards automatically adds its homepage QR card. Reuse an existing theme or add a scoped theme in app/menus/events.css and its matching card style in app/globals.css; motifs are in components/event-motif.tsx. Add tests for any new theme.
+The shared route app/menus/[slug]/page.tsx statically generates every configured menu. The homepage (components/home/home.tsx) adds its QR card automatically. Reuse an existing theme or add one as five colours under `.event-menu[data-theme=…]` in components/guest/guest.css, with its card style `.event-card-…` in app/home.css; motifs are in components/event-motif.tsx. Add tests for any new theme.
 
 Run npm run generate:qr after adding a menu or changing a slug. This writes separate SVG and PNG codes to public/images/{slug}-qr.*. Keep existing slugs to preserve printed QR links; menu content can change without reprinting its QR. Then run npm test, npm run typecheck, build with NEXT_PUBLIC_BASE_PATH=/grwsure-menu, and node tests/pages-export.mjs before publishing.
 

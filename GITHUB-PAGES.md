@@ -1,4 +1,6 @@
-# Deploy this website to GitHub Pages
+# Deploy this website to GitHub Pages (retired)
+
+> Retired on 5 December 2026: the site now deploys on Vercel (see DEPLOY.md) and .github/workflows/pages.yml was removed. The github.io site keeps serving its last deployment, so older printed QR codes still open. Kept for history.
 
 Repository: https://github.com/aswin-blix/grwsure-menu
 

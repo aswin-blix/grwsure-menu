@@ -1,6 +1,6 @@
 # GRWSURE Smart QR Menu — client presentation
 
-A responsive, animated Next.js presentation built from the supplied restaurant catalog, and (on branch `multi-restaurant`) the multi-restaurant menu service behind it: one deployment and one Supabase database for many restaurants, with QR links, feedback, an opt-in guest list and ordering from the table. It runs on a Vercel preview with the production database; [DEPLOY.md](DEPLOY.md) records the deployment progress. See the multi-restaurant section of [AI-HANDOFF.md](AI-HANDOFF.md) for its setup; the static GitHub Pages notes below describe main.
+A responsive, animated Next.js presentation built from the supplied restaurant catalog, and the multi-restaurant menu service behind it: one deployment and one Supabase database for many restaurants, with QR links, feedback, an opt-in guest list, ordering from the table and an admin. It is live at https://grwsure-menu.vercel.app (Vercel, production from main) with the production Supabase database; [DEPLOY.md](DEPLOY.md) records the deployment, and [AI-HANDOFF.md](AI-HANDOFF.md) the setup and the 6 December 2026 UI redesign.
 
 ## Continuing with another coding agent
 
@@ -25,7 +25,7 @@ Open http://localhost:3000.
 4. Use **npm run build**. Keep the framework's default output settings.
 5. Deploy and share Vercel's resulting URL.
 
-On main, no environment variables or backend are required: next.config.ts enables a static export; a successful build also creates an **out/** folder for conventional static hosting. This project is not deployed through Codex Sites.
+The site needs the Supabase and site environment variables listed in .env.example (see DEPLOY.md, step 4) and runs in Next.js server mode; there is no static export any more. For local work, run Supabase locally (`npx supabase start`) and copy the values into .env.local.
 
 ## What's included
 

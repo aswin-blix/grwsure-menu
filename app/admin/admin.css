@@ -26,7 +26,7 @@
 .admin-title h1{margin:0}
 .admin-crumb{font-size:14px;margin:0 0 4px;color:var(--soft)}
 .admin-crumb a,.admin-login>p>a{display:inline-flex;align-items:center;min-height:40px;text-decoration:underline;text-underline-offset:3px}
-.admin-crumb{margin:-8px 0 0!important}
+.admin-main:not(.admin-login)>.admin-crumb{margin:-8px 0 0}
 .admin-lede{color:var(--soft);margin:0 0 20px!important;max-width:62ch}
 .admin-page-head{margin:4px 0 14px}
 .admin-page-head h2{margin:0 0 4px}
