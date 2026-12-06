@@ -16,24 +16,6 @@ const tamil = Anek_Tamil({ subsets: ["tamil"], variable: "--font-anek-tamil", di
 const malayalam = Anek_Malayalam({ subsets: ["malayalam"], variable: "--font-anek-malayalam", display: "swap", preload: false });
 const devanagari = Anek_Devanagari({ subsets: ["devanagari"], variable: "--font-anek-devanagari", display: "swap", preload: false });
 
-// The pre-redesign faces, still used by the guest and admin pages (app/legacy.css) until
-// those parts are redesigned. Not preloaded, so the homepage never downloads them.
-const sans = localFont({
-  src: [
-    {path:"../public/fonts/font-0.ttf",weight:"400",style:"normal"},
-    {path:"../public/fonts/font-1.ttf",weight:"500",style:"normal"},
-    {path:"../public/fonts/font-2.ttf",weight:"600",style:"normal"},
-    {path:"../public/fonts/font-3.ttf",weight:"700",style:"normal"}
-  ],
-  variable:"--font-dm-sans",display:"swap",preload:false
-});
-const serif = localFont({
-  src:[
-    {path:"../public/fonts/font-4.ttf",weight:"400",style:"italic"},
-    {path:"../public/fonts/font-5.ttf",weight:"400",style:"normal"}
-  ],
-  variable:"--font-dm-serif",display:"swap",preload:false
-});
 export const metadata: Metadata = {
  title: "GRWSURE | One scan. The whole menu. Orders too.",
  description: "QR menus for restaurants and hotels: guests browse and order from their phone, rate dishes, and you see every order as it arrives.",
@@ -41,6 +23,6 @@ export const metadata: Metadata = {
 };
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#0e1830" };
 export default function RootLayout({children}: Readonly<{children:React.ReactNode}>) {
- const fonts=[anek,display,tamil,malayalam,devanagari,sans,serif].map(font=>font.variable).join(" ");
+ const fonts=[anek,display,tamil,malayalam,devanagari].map(font=>font.variable).join(" ");
  return <html lang="en" className={fonts}><body>{children}</body></html>;
 }

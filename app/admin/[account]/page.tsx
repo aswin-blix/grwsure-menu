@@ -54,7 +54,7 @@ export default async function AccountPage({ params }: { params: Params }) {
           {outletMenus.map(menu => {
             const live = menu.published_version_id ? versionById.get(menu.published_version_id) : null;
             return <li key={menu.id}>
-              <Link href={`/admin/${account.id}/menus/${menu.id}/`} className="admin-row" style={{ textDecoration: "none", border: "1px solid #eee8da", borderRadius: 10, padding: "12px 14px" }}>
+              <Link href={`/admin/${account.id}/menus/${menu.id}/`} className="admin-row" style={{ textDecoration: "none", border: "1px solid var(--rule)", borderRadius: 12, padding: "12px 14px", minHeight: 56 }}>
                 <span className="grow">
                   <strong style={{ display: "block" }}>{menu.title}</strong>
                   <span className="admin-muted">

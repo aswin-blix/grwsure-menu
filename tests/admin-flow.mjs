@@ -528,11 +528,19 @@ try {
   await expect(card).toContainText("Note: Less spicy please");
   await expect(card).toContainText("₹620");
   await fits("Orders");
-  await page.screenshot({ path: "test-results/admin-orders-phone.png", fullPage: true });
+  await expect(card).toBeVisible();
+  await page.screenshot({ path: "test-results/admin-orders-phone.png" });
   await card.getByRole("button", { name: "Accept" }).click();
   await expect(page.locator("#orders-preparing").locator("..").locator(".admin-order")).toContainText("#1 · Table 7");
   await expect(guestPage.getByRole("status")).toContainText("Being prepared", { timeout: 15000 });
+  // On a phone one column shows at a time: the accepted order waits under Preparing.
+  await expect(page.getByText("No new orders.")).toBeVisible();
+  await expect(page.locator(".admin-order").filter({ hasText: "#1 · Table 7" })).toBeHidden();
+  await page.getByRole("button", { name: /^Preparing 1/ }).click();
+  await expect(page.getByRole("button", { name: /^Preparing 1/ })).toHaveAttribute("aria-pressed", "true");
   await page.locator(".admin-order").filter({ hasText: "#1 · Table 7" }).getByRole("button", { name: "Served" }).click();
+  await page.getByRole("button", { name: /^Done 1/ }).click();
+  await expect(page.locator(".admin-order").filter({ hasText: "#1 · Table 7" })).toContainText("Served");
   await expect(guestPage.getByRole("status")).toContainText("Served", { timeout: 15000 });
   // Back on the menu, the guest finds the order again.
   await guestPage.getByRole("link", { name: "Back to the menu" }).click();
@@ -560,6 +568,32 @@ try {
   await expect(guestPage.locator(".order-hint-paused")).toHaveCount(0);
   await guestPage.close();
   sql(`update public.qr_links set label = '${firstLabel}' where account_id = '${accountId}'`);
+
+  // ---- Tablets and computers: side bar from 1024px, all three order columns from a tablet --
+  for (const size of [{ width: 768, height: 1024 }, { width: 1280, height: 800 }, { width: 1920, height: 1080 }]) {
+    await page.setViewportSize(size);
+    await page.goto(`/admin/${accountId}/orders/`);
+    const wide = size.width >= 1024;
+    await expect(page.locator(".admin-side"), `side bar at ${size.width}`).toBeVisible({ visible: wide });
+    await expect(page.locator(".admin-tabbar"), `bottom tabs at ${size.width}`).toBeVisible({ visible: !wide });
+    for (const column of ["new", "preparing", "done"]) await expect(page.locator(`#orders-${column}`)).toBeVisible();
+    await expect(page.locator(".admin-board-switch")).toBeHidden();
+    await expect(page.locator(".admin-order").filter({ hasText: "#1 · Table 7" })).toBeVisible();
+    await fits(`Orders at ${size.width}`);
+    await page.getByRole("link", { name: "Menus", exact: true }).click();
+    await page.getByRole("link", { name: /^Menu\b/ }).first().click();
+    await expect(page.locator(".admin-dish").first()).toBeVisible();
+    await fits(`Menu editor at ${size.width}`);
+    // On a computer Publish sits in its own column beside the dishes.
+    const publish = await page.locator(".admin-sticky-publish").boundingBox();
+    const dishes = await page.locator(".admin-category").first().boundingBox();
+    assert.equal(publish.x > dishes.x + dishes.width, size.width >= 1280, `publish beside the dishes at ${size.width}`);
+    if (size.width === 1280) await page.screenshot({ path: "test-results/admin-editor-desktop.png" });
+  }
+  await page.goto(`/admin/${accountId}/orders/`);
+  await expect(page.locator(".admin-order").first()).toBeVisible();
+  await page.screenshot({ path: "test-results/admin-orders-desktop.png" });
+  await page.setViewportSize({ width: 390, height: 844 });
 
   // ---- Staff invites a new person; the email link sets a password -----------------------
   await page.goto(`/admin/${accountId}/team/`);

@@ -58,7 +58,7 @@ Browser tests use installed Microsoft Edge in headless mode. To use a different 
 - app/page.tsx: story, contact details, FAQ, display descriptions.
 - content/menus/*.json: dish content, prices, photos, event headings and offers.
 - lib/content.mjs: plans, menu exports/filtering, pricing logic and enquiry links.
-- app/globals.css: design tokens and base styles. app/home.css: the homepage. app/legacy.css: the earlier styles, still used by guest and admin pages during the redesign (see AI-HANDOFF.md, "UI redesign").
+- app/globals.css: design tokens and base styles. app/home.css: the homepage. components/guest/guest.css: the guest menus. app/admin/admin.css: the admin (see AI-HANDOFF.md, "UI redesign").
 - public/images/: extracted PDF artwork.
 
 ## Scope and content notes
@@ -71,7 +71,7 @@ Sample ratings and restaurant details are illustrative. Some additional sample d
 
 The wording encourages honest feedback and opted-in messaging. It does not promise to suppress negative Google reviews or guarantee more sales.
 
-The redesigned pages use Anek (OFL): two trimmed Latin files under public/fonts, and Anek Tamil, Malayalam and Devanagari fetched from Google Fonts at build time and served from this site. DM Sans and DM Serif Display (OFL, public/fonts) remain for the guest and admin pages until their redesign. No page requests a font from another site. Search indexing is disabled by metadata because this is a client proposal; change app/layout.tsx if you later want a public marketing site indexed.
+Every page uses Anek (OFL): two trimmed Latin files under public/fonts, and Anek Tamil, Malayalam and Devanagari fetched from Google Fonts at build time and served from this site. No page requests a font from another site. Search indexing is disabled by metadata because this is a client proposal; change app/layout.tsx if you later want a public marketing site indexed.
 
 ## Local network preview and live reload
 

@@ -2,18 +2,26 @@ import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import { signOut } from "../../lib/admin/session-actions";
 
-/** The top bar and page frame for signed-in admin pages. Session reads go inside `children`. */
+export function Brand() {
+  return <Link className="admin-brand" href="/admin/">GRWSURE<span>Admin</span></Link>;
+}
+
+export function SignOut({ className = "admin-link-button" }: { className?: string }) {
+  return <form action={signOut}><button className={className} type="submit">Sign out</button></form>;
+}
+
+/** The page frame. Session reads go inside `children`, which wait behind one loading line. */
+export function AdminFrame({ children }: { children: ReactNode }) {
+  return <Suspense fallback={<p className="admin-loading" role="status">Loading…</p>}>{children}</Suspense>;
+}
+
+/** Signed-in pages outside one restaurant (staff customer list, plans): a top bar and one column. */
 export function AdminShell({ children }: { children: ReactNode }) {
   return <>
     <header className="admin-bar">
-      <div className="admin-bar-inner">
-        <Link className="admin-brand" href="/admin/">GRWSURE<span>Admin</span></Link>
-        <form action={signOut}><button className="admin-link-button" type="submit">Sign out</button></form>
-      </div>
+      <div className="admin-bar-inner"><Brand /><SignOut /></div>
     </header>
-    <main className="admin-main" id="main">
-      <Suspense fallback={<p className="admin-loading" role="status">Loading…</p>}>{children}</Suspense>
-    </main>
+    <main className="admin-main admin-narrow" id="main"><AdminFrame>{children}</AdminFrame></main>
   </>;
 }
 

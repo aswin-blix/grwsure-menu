@@ -72,8 +72,8 @@ export default async function MenuEditorPage({ params, searchParams }: { params:
 
   return <>
     <p className="admin-crumb"><Link href={`/admin/${account.id}/`}>← All menus</Link></p>
-    <div className="admin-row" style={{ marginBottom: 6 }}>
-      <h2 className="grow" style={{ fontSize: 30, margin: 0 }}>{menu.title}</h2>
+    <div className="admin-page-head admin-row">
+      <h2 className="grow">{menu.title}</h2>
       {live ? <Pill tone="live">Live · v{live.version}</Pill> : <Pill>Draft</Pill>}
     </div>
     {copied && <Notice><p>This is a copy, saved as a draft. Check the dates and details, then publish when you're ready.</p></Notice>}
@@ -82,6 +82,7 @@ export default async function MenuEditorPage({ params, searchParams }: { params:
       {live ? <a href={`/${outlet.slug}/${menu.slug}/`} target="_blank" rel="noreferrer">/{outlet.slug}/{menu.slug}/ ↗</a> : `/${outlet.slug}/${menu.slug}/ (not published yet)`}
     </p>
 
+    <div className="admin-editor"><div className="admin-editor-main">
     {/* ---- Dishes ---- */}
     {categories.length === 0
       ? <Notice><p><strong>Start by adding a category</strong>, such as Starters or Biryani. Then add its dishes one at a time, or paste a whole menu under "Add many dishes at once".</p></Notice>
@@ -96,7 +97,9 @@ export default async function MenuEditorPage({ params, searchParams }: { params:
             const isSoldOut = soldOut.has(dish.id);
             return <div key={dish.id} id={`dish-${dish.id}`} className={"admin-dish" + (isSoldOut ? " is-sold-out" : "")}>
               <div className="admin-dish-head">
-                {dish.image_path && photoUrl(dish.image_path, photos) && <img className="admin-thumb" src={photoUrl(dish.image_path, photos)} alt="" />}
+                {dish.image_path && photoUrl(dish.image_path, photos)
+                  ? <img className="admin-thumb" src={photoUrl(dish.image_path, photos)} alt="" />
+                  : <span className="admin-thumb-empty" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><path d="M4 16h16M6 16a6 6 0 0 1 12 0M12 9V7.5" /></svg></span>}
                 <div className="admin-dish-name">
                   <strong>{dish.veg !== null && <span className={"admin-diet" + (dish.veg ? "" : " nonveg")} aria-label={dish.veg ? "Vegetarian" : "Non-vegetarian"} role="img" />}{dish.name}{dish.is_special && " ★"}{moved === dish.id && <> <Pill tone="live">Moved here</Pill></>}</strong>
                   <span>{price(dish) || "No price"}{dish.tags.length > 0 && ` · ${dish.tags.map(t => DISH_TAGS[t as keyof typeof DISH_TAGS]).join(", ")}`}{isSoldOut && " · sold out"}</span>
@@ -170,9 +173,11 @@ export default async function MenuEditorPage({ params, searchParams }: { params:
       </ActionForm>}
     </div>
 
+    <section className="admin-tools" aria-labelledby="menu-tools">
+    <h2 id="menu-tools" className="admin-tools-title">Menu tools</h2>
     {/* ---- Many dishes at once ---- */}
-    <details className="admin-card">
-      <summary><h2 style={{ margin: 0 }}>Add many dishes at once</h2></summary>
+    <details className="admin-tool">
+      <summary><h3>Add many dishes at once</h3></summary>
       <p className="admin-muted">Quickest when the menu is already typed out or in a spreadsheet. Type or paste one dish per line as <strong>Name | Price | Type | Description</strong>. A line ending in a colon, such as <strong>Starters:</strong>, starts a category. You can also copy the cells straight from a spreadsheet in that column order.</p>
       <pre className="admin-example">{"Starters:\nGobi 65 | 150 | veg | Crisp cauliflower\nChicken 65 | 190 | non-veg\nBiryani:\nChicken Biryani | Half 180 / Full 320 | non-veg\nEgg Biryani | 160 | egg"}</pre>
       <ActionForm action={bulkAddDishes.bind(null, account.id, menu.id)} resetOnSuccess>
@@ -186,22 +191,9 @@ export default async function MenuEditorPage({ params, searchParams }: { params:
       </ActionForm>
     </details>
 
-    {/* ---- Publish ---- */}
-    <div className="admin-sticky-publish">
-      <ActionForm action={publishMenu.bind(null, account.id, menu.id)}>
-        <div className="admin-publish-row">
-          <p>{unpublished
-            ? <strong>Guests don't see your latest changes yet.</strong>
-            : <>Guests see this menu as it is now.</>}</p>
-          <Link className="admin-button secondary small" href={`/admin/preview/${menu.id}/`}>Preview</Link>
-          <Submit className="admin-button publish small" pendingText="Publishing…">Publish</Submit>
-        </div>
-      </ActionForm>
-    </div>
-
     {/* ---- Menu details ---- */}
-    <details className="admin-card">
-      <summary><h2 style={{ margin: 0 }}>Menu details</h2></summary>
+    <details className="admin-tool">
+      <summary><h3>Menu details</h3></summary>
       <ActionForm action={updateMenu.bind(null, account.id, menu.id)}>
         <Field label="Title"><input name="title" defaultValue={menu.title} required maxLength={120} /></Field>
         <Field label="Subtitle"><input name="subtitle" defaultValue={menu.subtitle} maxLength={160} /></Field>
@@ -259,8 +251,8 @@ export default async function MenuEditorPage({ params, searchParams }: { params:
     </details>
 
     {/* ---- Copy ---- */}
-    <details className="admin-card">
-      <summary><h2 style={{ margin: 0 }}>Copy this menu</h2></summary>
+    <details className="admin-tool">
+      <summary><h3>Copy this menu</h3></summary>
       <p className="admin-muted">Makes a draft copy with all categories, dishes, photos and translations, for next year's festival or another venue. Dates are left blank.</p>
       <ActionForm action={copyMenu.bind(null, account.id, menu.id)}>
         <Field label="Title of the copy"><input name="title" defaultValue={`${menu.title} (copy)`} required maxLength={120} /></Field>
@@ -273,8 +265,8 @@ export default async function MenuEditorPage({ params, searchParams }: { params:
     </details>
 
     {/* ---- History ---- */}
-    <details className="admin-card">
-      <summary><h2 style={{ margin: 0 }}>Published versions</h2></summary>
+    <details className="admin-tool">
+      <summary><h3>Published versions</h3></summary>
       {versions.length === 0 ? <p className="admin-muted">Not published yet.</p> : <ul className="admin-list">
         {versions.map(v => <li key={v.id} className="admin-row">
           <span className="grow">Version {v.version} · {stamp(v.published_at)}</span>
@@ -293,6 +285,24 @@ export default async function MenuEditorPage({ params, searchParams }: { params:
         </ActionForm>
       </div>
     </details>
+    </section>
+    </div>
+    <aside className="admin-editor-side" aria-label="Publish">
+    {/* ---- Publish ---- */}
+    <div className="admin-sticky-publish" id="publish">
+      <ActionForm action={publishMenu.bind(null, account.id, menu.id)}>
+        <div className="admin-publish-row">
+          <p>{unpublished
+            ? <strong>Guests don't see your latest changes yet.</strong>
+            : <>Guests see this menu as it is now.</>}</p>
+          <Link className="admin-button secondary small" href={`/admin/preview/${menu.id}/`}>Preview</Link>
+          <Submit className="admin-button publish small" pendingText="Publishing…">Publish</Submit>
+        </div>
+      </ActionForm>
+    </div>
+
+    </aside>
+    </div>
   </>;
 }
 

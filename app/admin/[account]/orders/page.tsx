@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ActionForm, Submit } from "../../../../components/admin/action-form";
+import { OrderBoard } from "../../../../components/admin/order-board";
 import { OrdersLive } from "../../../../components/admin/orders-live";
 import { Notice, Pill } from "../../../../components/admin/shell";
 import { planAllows, requireAccount } from "../../../../lib/admin/auth";
@@ -18,9 +19,9 @@ type Order = {
 };
 
 // What staff can do next with an order in each state.
-const NEXT: Record<OrderStatus, { status: OrderStatus; label: string; tone: "main" | "secondary" | "danger" }[]> = {
+const NEXT: Record<OrderStatus, { status: OrderStatus; label: string; tone: "main" | "go" | "secondary" | "danger" }[]> = {
   new: [{ status: "accepted", label: "Accept", tone: "main" }, { status: "cancelled", label: "Cancel", tone: "danger" }],
-  accepted: [{ status: "served", label: "Served", tone: "main" }, { status: "cancelled", label: "Cancel", tone: "danger" }],
+  accepted: [{ status: "served", label: "Served", tone: "go" }, { status: "cancelled", label: "Cancel", tone: "danger" }],
   served: [{ status: "accepted", label: "Back to preparing", tone: "secondary" }],
   cancelled: [{ status: "new", label: "Restore", tone: "secondary" }],
 };
@@ -48,16 +49,24 @@ export default async function OrdersPage({ params }: { params: Params }) {
   const venueName = (id: string) => account.outlets.length > 1 ? account.outlets.find(o => o.id === id)?.name ?? "" : "";
   const currency = (id: string) => account.outlets.find(o => o.id === id)?.currency ?? "INR";
 
+  const card = (o: Order) => <OrderCard key={o.id} order={o} accountId={account.id} venue={venueName(o.outlet_id)} currency={currency(o.outlet_id)} />;
+  const columns = [
+    { key: "new" as const, label: "New", orders: waiting, empty: "No new orders." },
+    { key: "preparing" as const, label: "Preparing", orders: preparing, empty: "Nothing being prepared." },
+    { key: "done" as const, label: "Done", orders: done, empty: "None served yet today." },
+  ];
+
   return <>
     <OrdersLive newCount={waiting.length} />
     {!allowed && <Notice><p>This plan doesn't include ordering, so guests can't order. You see this because you're GRWSURE staff.</p></Notice>}
-    <p className="admin-muted">Keep this screen open at the counter: it updates every 10 seconds and beeps for new orders once you've tapped it. Guests pay at the counter.</p>
+    <div className="admin-page-head">
+      <h2>Orders</h2>
+      <p className="admin-muted">Updates every 10 seconds and beeps for new orders once you've tapped the screen. Guests pay at the counter.</p>
+    </div>
 
-    {account.outlets.map(outlet => <div key={outlet.id} className="admin-card admin-row">
-      <p className="grow" style={{ margin: 0 }}>
-        <strong>{outlet.name}</strong>{" "}
-        {outlet.ordering_paused ? <Pill tone="off">Paused</Pill> : <Pill tone="live">Taking orders</Pill>}
-      </p>
+    {account.outlets.map(outlet => <div key={outlet.id} className="admin-card admin-venue-row">
+      <p><strong>{outlet.name}</strong>{" "}
+        {outlet.ordering_paused ? <Pill tone="off">Paused</Pill> : <Pill tone="live">Taking orders</Pill>}</p>
       <ActionForm action={setOrderingPaused.bind(null, account.id, outlet.id)} className="admin-inline"
         confirm={outlet.ordering_paused ? undefined : `Stop taking orders at ${outlet.name}? Guests can still read the menu.`}>
         <input type="hidden" name="paused" value={outlet.ordering_paused ? "no" : "yes"} />
@@ -67,21 +76,12 @@ export default async function OrdersPage({ params }: { params: Params }) {
 
     {unlabelled > 0 && <Notice><p>{unlabelled} active {unlabelled === 1 ? "QR code has" : "QR codes have"} no label, so orders from {unlabelled === 1 ? "it" : "them"} won't show a table. Give each table its own code and name it, for example "Table 4", under <Link href={`/admin/${account.id}/qr/`}>QR codes</Link>.</p></Notice>}
 
-    <section aria-labelledby="orders-new">
-      <h2 id="orders-new">New <span className="admin-count">{waiting.length}</span></h2>
-      {waiting.length === 0 ? <p className="admin-muted">No new orders.</p>
-        : <div className="admin-orders">{waiting.map(o => <OrderCard key={o.id} order={o} accountId={account.id} venue={venueName(o.outlet_id)} currency={currency(o.outlet_id)} />)}</div>}
-    </section>
-    <section aria-labelledby="orders-preparing">
-      <h2 id="orders-preparing">Preparing <span className="admin-count">{preparing.length}</span></h2>
-      {preparing.length === 0 ? <p className="admin-muted">Nothing being prepared.</p>
-        : <div className="admin-orders">{preparing.map(o => <OrderCard key={o.id} order={o} accountId={account.id} venue={venueName(o.outlet_id)} currency={currency(o.outlet_id)} />)}</div>}
-    </section>
-    <details className="admin-card" style={{ marginTop: 16 }}>
-      <summary><h2 style={{ margin: 0 }}>Served and cancelled <span className="admin-count">{done.length}</span></h2></summary>
-      {done.length === 0 ? <p className="admin-muted">None yet today.</p>
-        : <div className="admin-orders">{done.map(o => <OrderCard key={o.id} order={o} accountId={account.id} venue={venueName(o.outlet_id)} currency={currency(o.outlet_id)} />)}</div>}
-    </details>
+    <OrderBoard columns={columns.map(c => ({ key: c.key, label: c.label, count: c.orders.length }))}>
+      {columns.map(c => <section key={c.key} className="admin-column" data-column={c.key} aria-labelledby={`orders-${c.key}`}>
+        <h3 id={`orders-${c.key}`}>{c.label} <span className="admin-count">{c.orders.length}</span></h3>
+        {c.orders.length === 0 ? <p className="admin-column-empty">{c.empty}</p> : <div className="admin-orders">{c.orders.map(card)}</div>}
+      </section>)}
+    </OrderBoard>
   </>;
 }
 
@@ -91,8 +91,8 @@ function OrderCard({ order, accountId, venue, currency }: { order: Order; accoun
   const items = [...order.order_items].sort((a, b) => a.position - b.position);
   return <article className={`admin-order is-${order.status}`} aria-labelledby={`order-${order.id}`}>
     <header className="admin-order-head">
-      <h3 id={`order-${order.id}`}>#{order.number} · {order.table_label || "No table"}</h3>
-      <span className="admin-muted">{at}{order.status === "new" || order.status === "accepted" ? ` · ${minutes} min ago` : ""}</span>
+      <h4 id={`order-${order.id}`}>#{order.number} · {order.table_label || "No table"}</h4>
+      <span className={"admin-order-age" + ((order.status === "new" || order.status === "accepted") && minutes > 10 ? " is-late" : "")}>{at}{order.status === "new" || order.status === "accepted" ? ` · ${minutes} min` : ""}</span>
     </header>
     {(venue || order.guest_name) && <p className="admin-muted" style={{ margin: "0 0 6px" }}>{[venue, order.guest_name].filter(Boolean).join(" · ")}</p>}
     {order.status !== "new" && order.status !== "accepted" && <Pill tone={order.status === "served" ? "live" : "off"}>{ORDER_STATUS[order.status].staff}</Pill>}
@@ -100,8 +100,8 @@ function OrderCard({ order, accountId, venue, currency }: { order: Order; accoun
       {items.map(i => <li key={i.position}><strong>{i.quantity} ×</strong> {i.name}{i.option_label && ` (${i.option_label})`}</li>)}
     </ul>
     {order.note && <p className="admin-order-note">Note: {order.note}</p>}
-    <p className="admin-order-total">{formatPrice(Number(order.total), currency)}</p>
-    <div className="admin-actions">
+    <div className="admin-order-foot">
+      <p className="admin-order-total">{formatPrice(Number(order.total), currency)}</p>
       {NEXT[order.status].map(next => <ActionForm key={next.status} action={setOrderStatus.bind(null, accountId, order.id)} className="admin-inline"
         confirm={next.status === "cancelled" ? `Cancel order #${order.number}? The guest is asked to speak to the staff.` : undefined}>
         <input type="hidden" name="status" value={next.status} />
