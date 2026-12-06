@@ -16,3 +16,7 @@ export function basketTotal(lines:BasketLine[]):number;
 export function basketCount(lines:BasketLine[]):number;
 export function toOrderItems(lines:BasketLine[]):{dish_id:string;option:string|null;quantity:number}[];
 export function cleanBasket(value:unknown):Basket;
+export type Editing = {token:string;number:number;menu:string;basket:Basket;name:string;note:string;missing:number};
+export function editingKey(outlet:string):string;
+export function basketFromOrder(items:{dish_id:string|null;option:string;quantity:number}[]|null|undefined):{basket:Basket;missing:number};
+export function cleanEditing(value:unknown):Editing|null;

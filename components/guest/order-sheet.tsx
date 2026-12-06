@@ -4,11 +4,12 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { formatPrice } from "../../lib/guest-menu.mjs";
 import { basketLines, basketTotal, toOrderItems } from "../../lib/order.mjs";
-import { placeOrder } from "../../lib/order-action";
+import { changeMyOrder, placeOrder } from "../../lib/order-action";
 import { rememberOrder, Stepper, useOrder } from "./order";
 
 /**
- * The order sheet: the basket, an optional name and note, and Place order. It rises from the
+ * The order sheet: the basket, an optional name and note, and Place order (or Update order,
+ * while the guest is changing an order they placed). It rises from the
  * bottom of the screen and can be dragged down by its handle to close. A native <dialog>
  * keeps focus inside it and closes on Escape.
  */
@@ -18,8 +19,9 @@ export default function OrderSheet({ open, onClose }: { open: boolean; onClose: 
   const dialog = useRef<HTMLDialogElement>(null);
   const drag = useDragControls();
   const [leaving, setLeaving] = useState(false);
-  const [name, setName] = useState("");
-  const [note, setNote] = useState("");
+  const editing = order.editing;
+  const [name, setName] = useState(editing?.name ?? "");
+  const [note, setNote] = useState(editing?.note ?? "");
   const [error, setError] = useState("");
   const [demoDone, setDemoDone] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -33,6 +35,8 @@ export default function OrderSheet({ open, onClose }: { open: boolean; onClose: 
 
   const lines = basketLines(order.basket, order.dishes);
   const total = basketTotal(lines);
+  // Dishes of the placed order that can't be sent again: deleted, sold out or off the menu.
+  const leftOut = editing ? editing.missing + Object.keys(order.basket).length - lines.length : 0;
   const price = (amount: number) => formatPrice(amount, order.currency);
   // Slide down first, then close. The timer closes it even if no animation runs (reduced motion).
   const fallback = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -49,6 +53,23 @@ export default function OrderSheet({ open, onClose }: { open: boolean; onClose: 
     event.preventDefault();
     setError("");
     startTransition(async () => {
+      if (editing) {
+        try {
+          const result = await changeMyOrder(editing.token, { items: toOrderItems(lines), name, note });
+          if (!result.ok) {
+            // Accepted or cancelled meanwhile: nothing more to change here, so say so and stop.
+            setError(result.order && !result.order.can_change ? `${result.error} Tap "Stop changing" to see your order.` : result.error);
+            return;
+          }
+          order.stopEditing();
+          dialog.current?.close();
+          onClose();
+          router.push(`/order/${editing.token}/`);
+        } catch {
+          setError("We couldn't send your changes. Please check your connection and try again.");
+        }
+        return;
+      }
       try {
         const result = await placeOrder({ outlet: order.outlet, menu: order.menu, table: order.table, items: toOrderItems(lines), name, note });
         if (!result.ok) { setError(result.error); return; }
@@ -81,10 +102,13 @@ export default function OrderSheet({ open, onClose }: { open: boolean; onClose: 
           <button type="button" className="order-primary" onClick={leave}>Back to the menu</button>
         </div> : <form className="order-sheet-body" onSubmit={send}>
           <div className="order-sheet-head">
-            <h2 id="order-sheet-title">Your order</h2>
+            <h2 id="order-sheet-title">{editing ? `Change order ${editing.number}` : "Your order"}</h2>
             <button type="button" className="order-close" onClick={leave} aria-label="Close">×</button>
           </div>
-          {lines.length === 0 ? <p>Your order is empty.</p> : <ul className="order-lines">
+          {leftOut > 0 && <p className="order-left-out" role="status">
+            {leftOut === 1 ? "One dish from your order is" : `${leftOut} dishes from your order are`} no longer available and {leftOut === 1 ? "was" : "were"} left out.
+          </p>}
+          {lines.length === 0 ? <p>{editing ? "Your order is empty. To cancel it instead, tap \"Stop changing\" and then Cancel order." : "Your order is empty."}</p> : <ul className="order-lines">
             {lines.map(line => {
               const label = line.option ? `${line.name} (${line.option})` : line.name;
               return <li key={line.key}>
@@ -101,12 +125,14 @@ export default function OrderSheet({ open, onClose }: { open: boolean; onClose: 
           <label className="feedback-field">Anything the kitchen should know? <span>Optional, for example: less spicy, no onion</span>
             <textarea value={note} onChange={e => setNote(e.target.value)} maxLength={300} rows={2} />
           </label>
-          <p className="order-pay-note">You pay at the counter. You'll see when the restaurant accepts your order.</p>
+          <p className="order-pay-note">{editing
+            ? "Your changes replace the order you sent. You can change it until the restaurant accepts it."
+            : "You pay at the counter. You'll see when the restaurant accepts your order."}</p>
           {error && <p className="feedback-error" role="alert">{error}</p>}
           <button type="submit" className="order-primary" disabled={pending || lines.length === 0}>
-            {pending ? "Sending…" : `Place order · ${price(total)}`}
+            {pending ? "Sending…" : `${editing ? "Update order" : "Place order"} · ${price(total)}`}
           </button>
-          <button type="button" className="order-secondary" onClick={leave}>Keep browsing</button>
+          <button type="button" className="order-secondary" onClick={leave}>{editing ? "Keep changing" : "Keep browsing"}</button>
         </form>}
       </m.div>
     </LazyMotion></MotionConfig>

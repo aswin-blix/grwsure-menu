@@ -16,6 +16,19 @@ test("the message names the order, table, restaurant and dishes, and opens that 
   assert.equal(itemsSummary(null), "");
 });
 
+test("a guest's change or cancel gets its own title, the same tag, and the reference at the end", () => {
+  const order = {id: "o1", account_id: "a1", number: 12, table_label: "Table 7", restaurant: "Hotel Mano", reference: "GR-7K2QXM",
+    items: [{position: 1, name: "Tea", option_label: "", quantity: 2}]};
+  assert.deepEqual(orderPushMessage(order), {title: "New order #12 · Table 7", body: "Hotel Mano: 2× Tea · GR-7K2QXM", url: "/admin/a1/orders/", tag: "grwsure-order-o1"});
+  assert.equal(orderPushMessage(order, "changed").title, "Order changed #12 · Table 7");
+  assert.equal(orderPushMessage(order, "changed").body, "Hotel Mano: 2× Tea · GR-7K2QXM");
+  assert.equal(orderPushMessage(order, "cancelled").title, "Order cancelled by guest #12 · Table 7");
+  assert.equal(orderPushMessage(order, "cancelled").body, "Hotel Mano: Was: 2× Tea · GR-7K2QXM");
+  assert.equal(orderPushMessage(order, "cancelled").tag, orderPushMessage(order).tag, "a later notice replaces the earlier one");
+  assert.equal(orderPushMessage(order, "bogus").title, "New order #12 · Table 7");
+  assert.equal(orderPushMessage({...order, restaurant: "", reference: ""}).body, "2× Tea");
+});
+
 test("only browsers' push services over https are accepted as endpoints", () => {
   for (const ok of ["https://fcm.googleapis.com/fcm/send/abc", "https://updates.push.services.mozilla.com/wpush/v2/x",
     "https://web.push.apple.com/QK1", "https://wns2-par02p.notify.windows.com/w/?token=x"]) assert.equal(isPushEndpoint(ok), true, ok);

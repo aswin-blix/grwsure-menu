@@ -14,8 +14,8 @@ export const metadata: Metadata = { title: "Orders" };
 type Params = Promise<{ account: string }>;
 type Item = { position: number; name: string; option_label: string; quantity: number; unit_price: number };
 type Order = {
-  id: string; outlet_id: string; number: number; table_label: string; guest_name: string; note: string;
-  status: OrderStatus; total: number; created_at: string; order_items: Item[];
+  id: string; outlet_id: string; number: number; reference: string; table_label: string; guest_name: string; note: string;
+  cancelled_by: "guest" | "restaurant" | null; guest_changed_at: string | null; status: OrderStatus; total: number; created_at: string; order_items: Item[];
 };
 
 // What staff can do next with an order in each state.
@@ -35,7 +35,7 @@ export default async function OrdersPage({ params }: { params: Params }) {
   // The last 18 hours cover a day's service, including one that runs past midnight.
   const since = new Date(Date.now() - 18 * 3600_000).toISOString();
   const [ordersResult, codesResult] = await Promise.all([
-    db.from("orders").select("id, outlet_id, number, table_label, guest_name, note, status, total, created_at, order_items(position, name, option_label, quantity, unit_price)")
+    db.from("orders").select("id, outlet_id, number, reference, table_label, guest_name, note, status, cancelled_by, guest_changed_at, total, created_at, order_items(position, name, option_label, quantity, unit_price)")
       .eq("account_id", account.id).gte("created_at", since).order("created_at", { ascending: true }).limit(300),
     db.from("qr_links").select("label").eq("account_id", account.id).eq("is_active", true),
   ]);
@@ -87,15 +87,18 @@ export default async function OrdersPage({ params }: { params: Params }) {
 
 function OrderCard({ order, accountId, venue, currency }: { order: Order; accountId: string; venue: string; currency: string }) {
   const minutes = Math.max(0, Math.round((Date.now() - new Date(order.created_at).getTime()) / 60000));
-  const at = new Intl.DateTimeFormat("en-IN", { timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(order.created_at));
+  const time = (value: string) => new Intl.DateTimeFormat("en-IN", { timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(value));
+  const at = time(order.created_at);
+  const byGuest = order.status === "cancelled" && order.cancelled_by === "guest";
   const items = [...order.order_items].sort((a, b) => a.position - b.position);
   return <article className={`admin-order is-${order.status}`} aria-labelledby={`order-${order.id}`}>
     <header className="admin-order-head">
       <h4 id={`order-${order.id}`}>#{order.number} · {order.table_label || "No table"}</h4>
       <span className={"admin-order-age" + ((order.status === "new" || order.status === "accepted") && minutes > 10 ? " is-late" : "")}>{at}{order.status === "new" || order.status === "accepted" ? ` · ${minutes} min` : ""}</span>
     </header>
-    {(venue || order.guest_name) && <p className="admin-muted" style={{ margin: "0 0 6px" }}>{[venue, order.guest_name].filter(Boolean).join(" · ")}</p>}
-    {order.status !== "new" && order.status !== "accepted" && <Pill tone={order.status === "served" ? "live" : "off"}>{ORDER_STATUS[order.status].staff}</Pill>}
+    <p className="admin-muted admin-order-meta">{[venue, order.guest_name, order.reference && `Ref ${order.reference}`].filter(Boolean).join(" · ")}</p>
+    {order.status !== "new" && order.status !== "accepted" && <Pill tone={order.status === "served" ? "live" : "off"}>{byGuest ? "Cancelled by guest" : ORDER_STATUS[order.status].staff}</Pill>}
+    {order.guest_changed_at && order.status !== "cancelled" && <p className="admin-order-changed">Changed by guest at {time(order.guest_changed_at)}</p>}
     <ul className="admin-order-items">
       {items.map(i => <li key={i.position}><strong>{i.quantity} ×</strong> {i.name}{i.option_label && ` (${i.option_label})`}</li>)}
     </ul>
@@ -103,7 +106,8 @@ function OrderCard({ order, accountId, venue, currency }: { order: Order; accoun
     <div className="admin-order-foot">
       <p className="admin-order-total">{formatPrice(Number(order.total), currency)}</p>
       {NEXT[order.status].map(next => <ActionForm key={next.status} action={setOrderStatus.bind(null, accountId, order.id)} className="admin-inline"
-        confirm={next.status === "cancelled" ? `Cancel order #${order.number}? The guest is asked to speak to the staff.` : undefined}>
+        confirm={next.status === "cancelled" ? `Cancel order #${order.number}? The guest is asked to speak to the staff.`
+          : byGuest && next.status === "new" ? `The guest cancelled order #${order.number}. Restore it anyway?` : undefined}>
         <input type="hidden" name="status" value={next.status} />
         <Submit className={`admin-button small${next.tone === "main" ? "" : ` ${next.tone}`}`} pendingText="…">{next.label}</Submit>
       </ActionForm>)}

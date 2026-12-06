@@ -1,9 +1,10 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { canAfford3d, whenIdle } from "../../lib/can-3d";
 import { formatPrice } from "../../lib/guest-menu.mjs";
-import { getOrderStatus, type OrderView } from "../../lib/order-action";
-import { ORDER_STATUS, ORDER_STEPS, isFinished } from "../../lib/order.mjs";
+import { cancelMyOrder, getOrderStatus, type OrderView } from "../../lib/order-action";
+import { ORDER_STATUS, ORDER_STEPS, basketFromOrder, editingKey, isFinished } from "../../lib/order.mjs";
 
 const CHECK_EVERY = 8000;
 const time = (value: string) => new Intl.DateTimeFormat("en-IN", { timeStyle: "short" }).format(new Date(value));
@@ -46,11 +47,74 @@ function Token({ status }: { status: OrderView["status"] }) {
   </div>;
 }
 
+/**
+ * Change and Cancel, while the restaurant hasn't accepted the order. Cancelling asks once more
+ * on the page; changing reopens the menu with the order as the basket.
+ */
+function GuestActions({ token, order, onChange }: { token: string; order: OrderView; onChange: (next: OrderView) => void }) {
+  const router = useRouter();
+  const [confirming, setConfirming] = useState(false);
+  const [error, setError] = useState("");
+  const [pending, startTransition] = useTransition();
+  // Next keeps this page alive, hidden, while the guest is on the menu; come back without
+  // a question still open.
+  useLayoutEffect(() => () => { setConfirming(false); setError(""); }, []);
+  const open = order.can_cancel || order.can_change;
+  // A refusal (say, accepted a moment ago) stays in view after the buttons go.
+  if (!open && !error) return null;
+
+  function change() {
+    const { basket, missing } = basketFromOrder(order.items);
+    const editing = { token, number: order.number, menu: order.menu_slug, basket, missing, name: order.guest_name ?? "", note: order.note ?? "" };
+    try { window.sessionStorage.setItem(editingKey(order.outlet_slug), JSON.stringify(editing)); }
+    catch { setError("Your browser blocked this. Please ask the staff to change your order."); return; }
+    router.push(`/${order.outlet_slug}/${order.menu_slug}/`);
+  }
+  function cancel() {
+    setError("");
+    startTransition(async () => {
+      try {
+        const result = await cancelMyOrder(token);
+        if (result.ok) onChange(result.order);
+        else { setError(result.error); if (result.order) onChange(result.order); }
+        setConfirming(false);
+      } catch {
+        setError("We couldn't reach the restaurant. Please check your connection and try again.");
+      }
+    });
+  }
+
+  return <div className="order-actions">
+    {!open ? null : confirming
+      ? <div className="order-confirm" role="group" aria-labelledby="order-confirm-text">
+          <p id="order-confirm-text"><strong>Cancel order {order.number}?</strong> The restaurant will see that you cancelled it.</p>
+          <div>
+            <button type="button" className="order-danger" onClick={cancel} disabled={pending}>{pending ? "Cancelling…" : "Yes, cancel order"}</button>
+            <button type="button" className="order-secondary" onClick={() => setConfirming(false)} disabled={pending}>Keep my order</button>
+          </div>
+        </div>
+      : <>
+          <p className="order-meta">You can change or cancel this order until the restaurant accepts it.</p>
+          <div className="order-action-buttons">
+            {order.can_change && order.menu_slug && <button type="button" className="order-outline" onClick={change}>Change order</button>}
+            {order.can_cancel && <button type="button" className="order-outline order-outline-danger" onClick={() => { setError(""); setConfirming(true); }}>Cancel order</button>}
+          </div>
+        </>}
+    {error && <p className="feedback-error" role="alert">{error}</p>}
+  </div>;
+}
+
 export default function OrderStatusView({ token, initial }: { token: string; initial: OrderView }) {
   const [order, setOrder] = useState(initial);
   const [offline, setOffline] = useState(false);
 
-  // Check for changes while the page is open and visible, until the order is finished.
+  const shownBefore = useRef(false);
+  // Fresh data from the server (opening the link again) wins.
+  useEffect(() => setOrder(initial), [initial]);
+
+  // Check for changes while the page is open and visible, until the order is finished; and at
+  // once when the page is shown again, since Next keeps it alive while the guest is on the menu
+  // (for example while changing the order).
   useEffect(() => {
     if (isFinished(order.status)) return;
     let stopped = false;
@@ -61,12 +125,16 @@ export default function OrderStatusView({ token, initial }: { token: string; ini
         if (!stopped && next) { setOrder(next); setOffline(false); }
       } catch { if (!stopped) setOffline(true); }
     };
+    if (shownBefore.current) void check();
+    shownBefore.current = true;
     const timer = setInterval(check, CHECK_EVERY);
     document.addEventListener("visibilitychange", check);
     return () => { stopped = true; clearInterval(timer); document.removeEventListener("visibilitychange", check); };
   }, [token, order.status]);
 
-  const status = ORDER_STATUS[order.status];
+  const status = order.status === "cancelled" && order.cancelled_by === "guest"
+    ? { guest: "Cancelled", detail: "You cancelled this order. Nothing will be prepared." }
+    : ORDER_STATUS[order.status];
   const step = ORDER_STEPS.indexOf(order.status);
   const price = (amount: number) => formatPrice(Number(amount), order.currency);
   const menuLink = order.menu_slug ? `/${order.outlet_slug}/${order.menu_slug}/` : `/${order.outlet_slug}/`;
@@ -74,7 +142,10 @@ export default function OrderStatusView({ token, initial }: { token: string; ini
     <Token status={order.status} />
     <div className="order-card">
       <p className="order-outlet">{order.outlet_name}{order.table_label && <> <span className="order-table">{order.table_label}</span></>}</p>
-      <h1>Order {order.number}</h1>
+      <div className="order-title">
+        <h1>Order {order.number}</h1>
+        {order.reference && <p className="order-ref">Ref <strong>{order.reference}</strong></p>}
+      </div>
       <div className={"order-state" + (order.status === "cancelled" ? " cancelled" : "")} role="status" aria-live="polite">
         <strong key={order.status}>{status.guest}</strong><p>{status.detail}</p>
       </div>
@@ -90,8 +161,10 @@ export default function OrderStatusView({ token, initial }: { token: string; ini
         <li><strong>Total</strong><strong>{price(order.total)}</strong></li>
       </ul>
       {order.note && <p className="order-meta">Note for the kitchen: {order.note}</p>}
+      {order.guest_changed_at && <p className="order-meta">You changed this order at {time(order.guest_changed_at)}.</p>}
+      <GuestActions token={token} order={order} onChange={setOrder} />
       <p className="order-meta">
-        Ordered at {time(order.created_at)}. Pay at the counter.
+        Ordered at {time(order.created_at)}.{order.status !== "cancelled" && " Pay at the counter."}
         {!isFinished(order.status) && " This page updates on its own."}
         {offline && " We couldn't check for updates; we'll keep trying."}
       </p>

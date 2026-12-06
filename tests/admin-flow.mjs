@@ -574,6 +574,13 @@ try {
   await expect(guestPage.locator("dialog[open]")).toHaveCount(0);
   await guestPage.screenshot({ path: "test-results/guest-order-status.png", fullPage: true });
   assert.equal(sql(`select total || '|' || table_label || '|' || guest_name || '|' || note || '|' || status from public.orders where account_id = '${accountId}'`), "620.00|Table 7|Asha|Less spicy please|new");
+  // Every order has a lasting reference, shown to the guest.
+  const reference = sql(`select reference from public.orders where account_id = '${accountId}' and number = 1`);
+  assert.match(reference, /^GR-[A-Z2-9]{6}$/);
+  await expect(guestPage.locator(".order-ref")).toHaveText(`Ref ${reference}`);
+  await expect(guestPage.getByRole("button", { name: "Change order" })).toBeVisible();
+  await expect(guestPage.getByRole("button", { name: "Cancel order" })).toBeVisible();
+  const statusPath = new URL(guestPage.url()).pathname;
 
   // Web Push: the restaurant's team and staff get the order on their devices, encrypted for
   // each; the other restaurant's manager gets nothing; an ended subscription is forgotten.
@@ -581,7 +588,7 @@ try {
     await expect.poll(() => ["staff", "owner", "manager", "ended"].every(w => received(phones[w]).length === 1), { timeout: 15_000 }).toBe(true);
     const push = received(phones.staff)[0];
     assert.deepEqual(readPush(push), {
-      title: "New order #1 · Table 7", body: "Admin Test Bistro: 2× Veg Biryani, 1× Chicken Biryani (Full)",
+      title: "New order #1 · Table 7", body: `Admin Test Bistro: 2× Veg Biryani, 1× Chicken Biryani (Full) · ${reference}`,
       url: `/admin/${accountId}/orders/`, tag: readPush(push).tag,
     });
     assert.match(readPush(push).tag, /^grwsure-order-[0-9a-f-]{36}$/);
@@ -653,18 +660,100 @@ try {
   await expect(page.locator(".admin-order").filter({ hasText: "#2 · Table 9" })).toBeVisible();
   sql(`delete from public.orders where id = '${secondId}'`);
 
+  // ---- Before the restaurant accepts, the guest can change the order -------------------
+  await guestPage.bringToFront();
+  await guestPage.getByRole("button", { name: "Change order" }).click();
+  await expect(guestPage).toHaveURL(new RegExp(`/${SLUG}/menu/$`));
+  await expect(guestPage.locator(".order-editing")).toContainText("Changing order 1");
+  await expect(guestPage.locator(".order-bar")).toContainText("3 items · ₹620");
+  await fits("Changing an order");
+  await guestPage.screenshot({ path: "test-results/guest-changing-order.png" });
+  await vegCard.getByRole("button", { name: "One less Veg Biryani" }).click();
+  await expect(guestPage.locator(".order-bar")).toContainText("2 items · ₹470");
+  await guestPage.locator(".order-bar").click();
+  const changeSheet = guestPage.getByRole("dialog", { name: "Change order 1" });
+  await expect(changeSheet.getByLabel(/Your name/)).toHaveValue("Asha");
+  await expect(changeSheet.getByLabel(/Anything the kitchen/)).toHaveValue("Less spicy please");
+  await changeSheet.getByLabel(/Anything the kitchen/).fill("No onion");
+  await changeSheet.getByRole("button", { name: /Update order · ₹470/ }).click();
+  await expect(guestPage).toHaveURL(new RegExp(`${statusPath}$`));
+  await expect(guestPage.locator(".order-items")).toContainText("1 × Veg Biryani");
+  await expect(guestPage.locator(".order-items")).toContainText("₹470");
+  await expect(guestPage.getByText(/You changed this order at/)).toBeVisible();
+  await expect(guestPage.locator("dialog[open]")).toHaveCount(0);
+  assert.equal(sql(`select total || '|' || note || '|' || status || '|' || guest_changes || '|' || reference from public.orders where account_id = '${accountId}' and number = 1`), `470.00|No onion|new|1|${reference}`);
+  if (server) {
+    await expect.poll(() => received(phones.staff).length, { timeout: 15_000 }).toBe(2);
+    const changed = readPush(received(phones.staff)[1]);
+    assert.equal(changed.title, "Order changed #1 · Table 7");
+    assert.equal(changed.body, `Admin Test Bistro: 1× Veg Biryani, 1× Chicken Biryani (Full) · ${reference}`);
+    assert.equal(changed.tag, readPush(received(phones.staff)[0]).tag, "the change replaces the first notification");
+  }
+  // The admin hears of the change, and the card says so.
+  await page.bringToFront();
+  await expect(alert).toContainText("Order changed #1 · Table 7", { timeout: 20_000 });
+  await expect(alert).toContainText("1× Veg Biryani, 1× Chicken Biryani (Full)");
+  const changedCard = page.locator(".admin-order").filter({ hasText: "#1 · Table 7" });
+  await expect(changedCard).toContainText("Changed by guest at");
+  await expect(changedCard).toContainText(`Ref ${reference}`);
+  await alert.getByRole("button", { name: "Dismiss" }).click();
+
+  // On another phone without the table's code, the order's link still allows a change, and
+  // the guest can stop changing without sending anything.
+  const staleContext = await browser.newContext({ viewport: { width: 390, height: 844 }, baseURL: base });
+  const stale = await staleContext.newPage();
+  await stale.goto(statusPath);
+  await stale.getByRole("button", { name: "Change order" }).click();
+  await expect(stale.locator(".order-editing")).toContainText("Changing order 1");
+  await expect(stale.locator(".order-bar")).toContainText("2 items · ₹470");
+  await expect(stale.locator(".order-add-button").first()).toBeVisible();
+  await expect(stale.getByText("To order, scan the QR code on your table.")).toHaveCount(0);
+  await stale.getByRole("link", { name: "Stop changing" }).click();
+  await expect(stale).toHaveURL(new RegExp(`${statusPath}$`));
+  await expect(stale.locator(".order-items")).toContainText("1 × Veg Biryani");
+  // Back on the menu with nothing being changed, it asks for the table's code again.
+  await stale.goto(`/${SLUG}/menu/`);
+  await expect(stale.getByText("To order, scan the QR code on your table.")).toBeVisible();
+  await expect(stale.locator(".order-editing")).toHaveCount(0);
+  // This tab then starts another change and leaves it open (checked again below, once accepted).
+  await stale.goto(statusPath);
+  await stale.getByRole("button", { name: "Change order" }).click();
+  await expect(stale.locator(".order-editing")).toContainText("Changing order 1");
+  // This page keeps showing Cancel while the restaurant accepts (its checks are held back),
+  // so the server's refusal is what the guest sees.
+  await stale.goto(statusPath);
+  await stale.evaluate(() => Object.defineProperty(document, "visibilityState", { get: () => "hidden" }));
+  await expect(stale.getByRole("button", { name: "Cancel order" })).toBeVisible();
+
   // The owner's Orders screen shows it; accepting and serving update the guest's page.
   await page.goto(`/admin/${accountId}/orders/`);
   const card = page.locator(".admin-order").filter({ hasText: "#1 · Table 7" });
-  await expect(card).toContainText("2 × Veg Biryani");
-  await expect(card).toContainText("Note: Less spicy please");
-  await expect(card).toContainText("₹620");
+  await expect(card).toContainText("1 × Veg Biryani");
+  await expect(card).toContainText("Note: No onion");
+  await expect(card).toContainText("₹470");
   await fits("Orders");
   await expect(card).toBeVisible();
   await page.screenshot({ path: "test-results/admin-orders-phone.png" });
   await card.getByRole("button", { name: "Accept" }).click();
   await expect(page.locator("#orders-preparing").locator("..").locator(".admin-order")).toContainText("#1 · Table 7");
   await expect(guestPage.getByRole("status")).toContainText("Being prepared", { timeout: 15000 });
+  // Once accepted the guest can no longer change or cancel it, on screen or by the server.
+  await expect(guestPage.getByRole("button", { name: "Cancel order" })).toHaveCount(0);
+  await expect(guestPage.getByRole("button", { name: "Change order" })).toHaveCount(0);
+  await stale.getByRole("button", { name: "Cancel order" }).click();
+  await stale.getByRole("button", { name: "Yes, cancel order" }).click();
+  await expect(stale.locator(".order-actions").getByRole("alert")).toContainText("The restaurant has already accepted this order. Please ask the staff to cancel it.");
+  await expect(stale.getByRole("button", { name: "Cancel order" })).toHaveCount(0);
+  await expect(stale.getByRole("status")).toContainText("Being prepared");
+  assert.equal(sql(`select status from public.orders where account_id = '${accountId}' and number = 1`), "accepted");
+  // The change left open on the menu ends by itself now the order is accepted.
+  await stale.goto(`/${SLUG}/menu/`);
+  await expect(stale.getByText("Order 1 can't be changed any more.")).toBeVisible();
+  await expect(stale.locator(".order-editing")).toHaveCount(0);
+  await expect(stale.locator(".order-bar")).toHaveCount(0);
+  await stale.reload();
+  await expect(stale.getByText("To order, scan the QR code on your table.")).toBeVisible();
+  await staleContext.close();
   // On a phone one column shows at a time: the accepted order waits under Preparing.
   await expect(page.getByText("No new orders.")).toBeVisible();
   await expect(page.locator(".admin-order").filter({ hasText: "#1 · Table 7" })).toBeHidden();
@@ -678,6 +767,39 @@ try {
   await guestPage.getByRole("link", { name: "Back to the menu" }).click();
   await expect(guestPage.locator(".order-bar-recent")).toContainText("Your order 1");
   await guestPage.close();
+
+  // ---- The guest cancels an order the restaurant hasn't accepted ----------------------
+  const third = sql(`with o as (insert into public.orders (account_id, outlet_id, number, table_label, total, client_hash) values ('${accountId}', '${outletId}', 3, 'Table 9', 120, 'admin-flow-third-order') returning id, status_token) select id || ' ' || status_token from o`).split(" ");
+  sql(`insert into public.order_items (order_id, position, account_id, name, unit_price, quantity) values ('${third[0]}', 1, '${accountId}', 'Filter Coffee', 60, 2)`);
+  guestPage = await guest(`/order/${third[1]}/`);
+  await guestPage.getByRole("button", { name: "Cancel order" }).click();
+  await expect(guestPage.getByText("Cancel order 3?")).toBeVisible();
+  await fits("Confirm cancelling");
+  await guestPage.getByRole("button", { name: "Keep my order" }).click();
+  await expect(guestPage.getByText("Cancel order 3?")).toHaveCount(0);
+  assert.equal(sql(`select status from public.orders where id = '${third[0]}'`), "new");
+  await guestPage.getByRole("button", { name: "Cancel order" }).click();
+  await guestPage.getByRole("button", { name: "Yes, cancel order" }).click();
+  await expect(guestPage.getByRole("status")).toContainText("You cancelled this order.");
+  await expect(guestPage.getByRole("button", { name: "Cancel order" })).toHaveCount(0);
+  await expect(guestPage.locator(".order-steps")).toHaveCount(0);
+  await expect(guestPage.getByText(/Pay at the counter/)).toHaveCount(0);
+  await guestPage.screenshot({ path: "test-results/guest-order-cancelled.png" });
+  assert.equal(sql(`select status || '|' || cancelled_by from public.orders where id = '${third[0]}'`), "cancelled|guest");
+  if (server) {
+    await expect.poll(() => received(phones.owner).map(readPush).some(m => m.title === "Order cancelled by guest #3 · Table 9"), { timeout: 15_000 }).toBe(true);
+    assert.match(received(phones.owner).map(readPush).find(m => m.title.startsWith("Order cancelled")).body, /^Admin Test Bistro: Was: 2× Filter Coffee · GR-[A-Z2-9]{6}$/);
+  }
+  await guestPage.close();
+  await page.goto(`/admin/${accountId}/orders/`);
+  await page.getByRole("button", { name: /^Done 2/ }).click();
+  const cancelledCard = page.locator(".admin-order").filter({ hasText: "#3 · Table 9" });
+  await expect(cancelledCard).toContainText("Cancelled by guest");
+  // Restoring an order the guest cancelled asks first.
+  page.once("dialog", d => { assert.match(d.message(), /The guest cancelled order #3/); d.dismiss(); });
+  await cancelledCard.getByRole("button", { name: "Restore" }).click();
+  assert.equal(sql(`select status from public.orders where id = '${third[0]}'`), "cancelled");
+  sql(`delete from public.orders where id = '${third[0]}'`);
 
   // Pausing stops new orders and tells guests why; they can still read the menu and
   // follow their earlier order.

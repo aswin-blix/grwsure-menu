@@ -1,7 +1,7 @@
 import "server-only";
 import { cookies } from "next/headers";
 import { generateRequestDetails } from "web-push";
-import { orderPushMessage, subscriptionGone } from "./push-message.mjs";
+import { orderPushMessage, subscriptionGone, type OrderEvent } from "./push-message.mjs";
 import { serviceClient } from "./supabase/server";
 
 // Web Push for new orders. Each browser that turned notifications on is a row in
@@ -50,16 +50,17 @@ export async function sendToSubscriptions(subscriptions: Subscription[], message
 }
 
 /**
- * Tells the restaurant's team (its owners and managers) and GRWSURE staff about a new order,
- * on every device where they turned notifications on. A manager of another restaurant never
- * receives it. Errors are swallowed: the order is already saved and the admin shows it.
+ * Tells the restaurant's team (its owners and managers) and GRWSURE staff about an order (new,
+ * or changed or cancelled by the guest) on every device where they turned notifications on. A
+ * manager of another restaurant never receives it. Errors are swallowed: the order is already
+ * saved and the admin shows it.
  */
-export async function notifyNewOrder(orderId: string) {
+export async function notifyOrder(orderId: string, event: OrderEvent = "new") {
   if (!pushPublicKey()) return;
   try {
     const db = serviceClient();
     const { data: order } = await db.from("orders")
-      .select("id, account_id, outlet_id, number, table_label, order_items(position, name, option_label, quantity)")
+      .select("id, account_id, outlet_id, number, table_label, reference, order_items(position, name, option_label, quantity)")
       .eq("id", orderId).maybeSingle();
     if (!order) return;
     const [account, members, staff, outlets] = await Promise.all([
@@ -74,14 +75,14 @@ export async function notifyNewOrder(orderId: string) {
     if (!subscriptions?.length) return;
     const venues = outlets.data ?? [];
     const message = orderPushMessage({
-      id: order.id, account_id: order.account_id, number: order.number, table_label: order.table_label,
+      id: order.id, account_id: order.account_id, number: order.number, table_label: order.table_label, reference: order.reference,
       restaurant: account.data?.name ?? "",
       venue: venues.length > 1 ? venues.find(v => v.id === order.outlet_id)?.name ?? "" : "",
       items: order.order_items,
-    });
+    }, event);
     await sendToSubscriptions(subscriptions, message);
   } catch (error) {
-    console.error("New-order notification failed", error);
+    console.error("Order notification failed", error);
   }
 }
 

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {ORDER_STATUS, ORDER_STEPS, basketCount, basketLines, basketTotal, cleanBasket, isFinished, orderableVariants, setQuantity, toOrderItems, variantKey} from "../lib/order.mjs";
+import {ORDER_STATUS, ORDER_STEPS, basketCount, basketFromOrder, cleanEditing, editingKey, basketLines, basketTotal, cleanBasket, isFinished, orderableVariants, setQuantity, toOrderItems, variantKey} from "../lib/order.mjs";
 
 const dosa = {id: "d1", name: "Dosa", price: 80, options: []};
 const biryani = {id: "d2", name: "Biryani", price: null, options: [{label: "Half", price: 180}, {label: "Full", price: 320}]};
@@ -58,4 +58,31 @@ test("every status has guest and staff wording; served and cancelled are final",
   assert.equal(isFinished("cancelled"), true);
   assert.equal(isFinished("new"), false);
   assert.equal(isFinished("accepted"), false);
+});
+
+test("a placed order becomes a basket again; lines of deleted dishes are counted as missing", () => {
+  const {basket, missing} = basketFromOrder([
+    {dish_id: "d1", option: "", quantity: 2},
+    {dish_id: "d2", option: "Full", quantity: 1},
+    {dish_id: "d2", option: "Full", quantity: 19},
+    {dish_id: null, option: "", quantity: 1},
+    null,
+  ]);
+  assert.deepEqual(basket, {d1: 2, "d2|Full": 20}, "same dish and size add up, capped at 20");
+  assert.equal(missing, 2);
+  assert.deepEqual(basketLines(basket, [dosa, biryani]).map(l => [l.key, l.quantity]), [["d1", 2], ["d2|Full", 20]], "the keys match the menu's");
+  assert.deepEqual(basketFromOrder(undefined), {basket: {}, missing: 0});
+});
+
+test("the order being changed is read back from the tab only when it is sound", () => {
+  const token = "3f0c1a52-8f4e-4c1b-9d2a-6b7e5f1a2c3d";
+  const good = cleanEditing({token, number: 4, menu: "dinner", basket: {d1: 2, bad: 0}, name: "Asha", note: "x".repeat(400), missing: 1});
+  assert.deepEqual(good, {token, number: 4, menu: "dinner", basket: {d1: 2}, name: "Asha", note: "x".repeat(300), missing: 1});
+  assert.equal(cleanEditing({...good, token: "not-a-token"}), null);
+  assert.equal(cleanEditing({...good, number: 0}), null);
+  assert.equal(cleanEditing({...good, menu: null}), null);
+  assert.equal(cleanEditing([good]), null);
+  assert.equal(cleanEditing(null), null);
+  assert.equal(cleanEditing({...good, missing: "x"}).missing, 0);
+  assert.equal(editingKey("kaveri-kitchen"), "grwsure-editing:kaveri-kitchen");
 });

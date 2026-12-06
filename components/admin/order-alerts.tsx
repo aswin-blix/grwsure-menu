@@ -4,7 +4,11 @@ import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { usePushDevice, type PushDevice } from "./push-device";
 
-export type WaitingOrder = { id: string; account: string; restaurant: string; number: number; table: string; items: string; at: string };
+export type WaitingOrder = { id: string; account: string; restaurant: string; number: number; table: string; items: string; at: string; changed: string | null };
+/** An order to announce: new, or changed by the guest since it was last seen. */
+type Announced = WaitingOrder & { event: "new" | "changed" };
+/** What "seen" remembers: the order, and each change the guest made to it. */
+const seenKeys = (o: WaitingOrder) => o.changed ? [o.id, `${o.id}@${o.changed}`] : [o.id];
 type Live = { count: number; push: PushDevice };
 
 const LiveOrders = createContext<Live | null>(null);
@@ -23,7 +27,7 @@ const ordersPath = (account: string) => `/admin/${account}/orders/`;
  *   sent by the server when the order is placed, once notifications are turned on.
  * - On screen: every few seconds (and at once when a push arrives) it fetches the waiting
  *   orders of all restaurants the user manages (staff: every customer); for a new one it
- *   plays a chime and shows a banner. Inside one restaurant (`accountId`) it also keeps that restaurant's count
+ *   plays a chime and shows a banner; likewise when a guest changes a waiting order. Inside one restaurant (`accountId`) it also keeps that restaurant's count
  * beside Orders and in the tab title current, and names the restaurant only for orders
  * from another one. Orders already seen in this tab are remembered across reloads and
  * pages, so nothing is announced twice. Browsers only allow sound after a tap.
@@ -32,7 +36,7 @@ export function OrderAlerts({ accountId, initialCount = 0, pushKey, children }: 
   const router = useRouter();
   const pathname = usePathname();
   const [count, setCount] = useState(initialCount);
-  const [banner, setBanner] = useState<WaitingOrder[]>([]);
+  const [banner, setBanner] = useState<Announced[]>([]);
   const push = usePushDevice(pushKey);
   const seen = useRef<Set<string> | null>(null);
   const audio = useRef<AudioContext | null>(null);
@@ -73,15 +77,18 @@ export function OrderAlerts({ accountId, initialCount = 0, pushKey, children }: 
       if (!seen.current) {
         const stored = readSeen(key);
         // First check in this tab: what is already waiting is not news.
-        if (!stored) { seen.current = new Set(orders.map(o => o.id)); writeSeen(key, seen.current); return; }
+        if (!stored) { seen.current = new Set(orders.flatMap(seenKeys)); writeSeen(key, seen.current); return; }
         seen.current = stored;
       }
-      const fresh = orders.filter(o => !seen.current!.has(o.id));
+      const fresh: Announced[] = orders.filter(o => seenKeys(o).some(k => !seen.current!.has(k)))
+        .map(o => ({ ...o, event: seen.current!.has(o.id) ? "changed" : "new" }));
       if (fresh.length === 0) return;
-      for (const o of fresh) seen.current.add(o.id);
+      for (const o of fresh) for (const k of seenKeys(o)) seen.current.add(k);
       writeSeen(key, seen.current);
       chime(audio.current);
-      setBanner(shown => [...shown.filter(o => waiting.has(o.id)), ...fresh]);
+      // A changed order replaces its earlier banner entry.
+      const freshIds = new Set(fresh.map(o => o.id));
+      setBanner(shown => [...shown.filter(o => waiting.has(o.id) && !freshIds.has(o.id)), ...fresh]);
       // Already on the Orders screen of one of them: show the new cards at once.
       if (fresh.some(o => latest.current.pathname.startsWith(ordersPath(o.account)))) latest.current.router.refresh();
     }
@@ -134,9 +141,9 @@ export function OrderAlerts({ accountId, initialCount = 0, pushKey, children }: 
       <span className="admin-alert-dot" aria-hidden="true" />
       <div className="admin-alert-text">
         {top.account !== accountId && top.restaurant && <b className="admin-alert-place">{top.restaurant}</b>}
-        <strong>New order #{top.number}{top.table ? ` · ${top.table}` : ""}</strong>
+        <strong>{top.event === "changed" ? "Order changed" : "New order"} #{top.number}{top.table ? ` · ${top.table}` : ""}</strong>
         <span>{top.items}</span>
-        {banner.length > 1 && <small>+{banner.length - 1} more new</small>}
+        {banner.length > 1 && <small>+{banner.length - 1} more</small>}
       </div>
       <div className="admin-alert-actions">
         {!pathname.startsWith(topOrders) && <Link className="admin-button small" href={topOrders} onClick={() => setBanner([])}>Open orders</Link>}

@@ -2,7 +2,8 @@
 import dynamic from "next/dynamic";
 import { createContext, use, useEffect, useMemo, useState, type ReactNode } from "react";
 import { formatPrice, type GuestDish, type GuestMenu } from "../../lib/guest-menu.mjs";
-import { basketCount, basketLines, basketTotal, cleanBasket, orderableVariants, setQuantity, type Basket } from "../../lib/order.mjs";
+import { getOrderStatus } from "../../lib/order-action";
+import { basketCount, basketLines, basketTotal, cleanBasket, cleanEditing, editingKey, orderableVariants, setQuantity, type Basket, type Editing } from "../../lib/order.mjs";
 
 // The order sheet (and the animation library it uses) is downloaded when the guest adds a
 // first dish, so a guest who only reads the menu never pays for it.
@@ -12,12 +13,20 @@ const OrderSheet = dynamic(loadSheet, { ssr: false });
 // Ordering from the table. The table comes from the QR code (?t=code on the first visit,
 // then remembered for the browser tab). The basket lives in the tab too, so it survives a
 // reload or a look at another menu. The database checks prices and availability again.
+// While the guest changes an order they placed, its dishes are the basket instead (kept
+// with the order's link under editingKey), and the sheet sends an update.
 
 type Recent = { token: string; number: number; outlet: string; at: number };
 type Order = {
   enabled: boolean; paused: boolean; canOrder: boolean; demo: boolean; currency: string;
   basket: Basket; change: (key: string, quantity: number) => void; clear: () => void;
   table: string | null; outlet: string; menu: string; dishes: GuestDish[];
+  /** The placed order being changed, if any. */
+  editing: Editing | null;
+  /** Leave the change without sending it (or after sending); the earlier basket comes back. */
+  stopEditing: () => void;
+  /** Set when a change was left open but the order can no longer be changed (say, accepted since). */
+  closedChange: { token: string; number: number } | null;
 };
 const OrderContext = createContext<Order | null>(null);
 
@@ -51,6 +60,8 @@ export function OrderProvider({ menu, children }: { menu: GuestMenu; children: R
   const [table, setTable] = useState<string | null>(null);
   const [basket, setBasket] = useState<Basket>({});
   const [loaded, setLoaded] = useState(false);
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const [closedChange, setClosedChange] = useState<Order["closedChange"]>(null);
 
   useEffect(() => {
     if (!enabled) return;
@@ -63,22 +74,47 @@ export function OrderProvider({ menu, children }: { menu: GuestMenu; children: R
       const saved = store("session")?.getItem(tableKey) ?? null;
       setTable(saved && /^[a-z0-9]{4,16}$/.test(saved) ? saved : null);
     }
-    setBasket(cleanBasket(readJson(store("session"), basketKey)));
+    const change = cleanEditing(readJson(store("session"), editingKey(outlet)));
+    if (change && change.menu === menu.slug) {
+      setEditing(change);
+      setBasket(change.basket);
+      // A change may have been left open for a while: ask whether the order can still be
+      // changed, and leave change mode at once if not. Offline, the update itself still checks.
+      getOrderStatus(change.token).then(current => {
+        if (current?.can_change) return;
+        try { store("session")?.removeItem(editingKey(outlet)); } catch { /* private mode */ }
+        setEditing(null);
+        setBasket(cleanBasket(readJson(store("session"), basketKey)));
+        setClosedChange({ token: change.token, number: change.number });
+      }).catch(() => { /* offline: keep going */ });
+    } else {
+      setBasket(cleanBasket(readJson(store("session"), basketKey)));
+    }
     setLoaded(true);
-  }, [enabled, outlet, basketKey]);
+  }, [enabled, outlet, basketKey, menu.slug]);
 
   useEffect(() => {
     if (!loaded) return;
-    try { store("session")?.setItem(basketKey, JSON.stringify(basket)); } catch { /* private mode */ }
-  }, [basket, basketKey, loaded]);
+    try {
+      if (editing) store("session")?.setItem(editingKey(outlet), JSON.stringify({ ...editing, basket }));
+      else store("session")?.setItem(basketKey, JSON.stringify(basket));
+    } catch { /* private mode */ }
+  }, [basket, basketKey, loaded, editing, outlet]);
 
   const dishes = useMemo(() => menu.categories.flatMap(c => c.dishes), [menu]);
   const value: Order = {
     enabled, paused: menu.ordering.paused, demo, currency: menu.currency, basket, table, outlet, menu: menu.slug, dishes,
-    // The demo restaurant lets anyone try it; a real one needs the table's QR code.
-    canOrder: enabled && loaded && (demo || table !== null),
+    // The demo restaurant lets anyone try it; a real one needs the table's QR code, or an
+    // order placed from it that the guest is changing.
+    canOrder: enabled && loaded && (demo || table !== null || editing !== null),
     change: (key, quantity) => setBasket(b => setQuantity(b, key, quantity)),
     clear: () => setBasket({}),
+    editing, closedChange,
+    stopEditing: () => {
+      try { store("session")?.removeItem(editingKey(outlet)); } catch { /* private mode */ }
+      setEditing(null);
+      setBasket(cleanBasket(readJson(store("session"), basketKey)));
+    },
   };
   return <OrderContext value={value}>{children}</OrderContext>;
 }
@@ -132,6 +168,9 @@ export function OrderHint() {
   const order = useOrder();
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
+  if (ready && order.closedChange) return <p className="order-hint order-hint-paused" role="status">
+    <strong>Order {order.closedChange.number} can't be changed any more.</strong> The restaurant has accepted it or it was cancelled. Please ask the staff. <a href={`/order/${order.closedChange.token}/`}>See your order</a>
+  </p>;
   if (!ready || !order.enabled || order.canOrder || order.demo) return null;
   return <p className="order-hint">To order, scan the QR code on your table.</p>;
 }
@@ -152,6 +191,20 @@ export function OrderBar() {
   useEffect(() => { if (count > 0) setWanted(true); }, [count]);
 
   if (!shown) return null;
+  if (order.editing) {
+    const back = `/order/${order.editing.token}/`;
+    return <>
+      <div className="order-bar-space" />
+      <p className="order-editing" role="status">
+        <span>Changing order {order.editing.number}. Add or remove dishes, then tap Update order.</span>
+        <a href={back} onClick={() => order.stopEditing()}>Stop changing</a>
+      </p>
+      <button type="button" className="order-bar" onClick={() => setOpen(true)}>
+        <span><b key={count}>{count}</b> {count === 1 ? "item" : "items"} · {formatPrice(total, order.currency)}</span><strong>Review changes ›</strong>
+      </button>
+      <OrderSheet open={open} onClose={() => setOpen(false)} />
+    </>;
+  }
   return <>
     {(count > 0 || recent) && <div className="order-bar-space" />}
     {count > 0
