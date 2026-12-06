@@ -99,7 +99,7 @@ export default async function OffersPage({ params }: { params: Params }) {
         <h3 id="welcome-heading" className="grow" style={{ margin: 0 }}>Welcome offer</h3>
         {welcome && <Pill tone={state(welcome).tone}>{state(welcome).label}</Pill>}
       </div>
-      <p className="admin-muted">A discount on a guest's first order here, for giving their mobile number. Each number gets it once. Guests may also choose to join your offers list; the number alone is never used for marketing.</p>
+      <p className="admin-muted">A discount on a guest's first order here, for giving their mobile number. Each number gets it once. Guests may also choose to join your offers list; the number alone is never used for marketing, and it is erased from the order after 30 days.</p>
       {welcome && <p className="admin-offer-result">{offerTerms(welcome, price)} · {resultLine(welcome)}</p>}
       <ActionForm action={saveWelcomeOffer.bind(null, account.id)}>
         <Field label="Name" hint="What guests see"><input name="name" required maxLength={60} defaultValue={welcome?.name ?? "Welcome offer"} /></Field>

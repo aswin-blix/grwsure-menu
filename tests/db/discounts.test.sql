@@ -292,4 +292,25 @@ select t.eq((select count(*) from public.guest_insights('a0000000-0000-0000-0000
 select t.eq((select count(*) from public.discount_results('a0000000-0000-0000-0000-00000000000a')), 0, 'nor offer results');
 commit;
 
+-- ---- Numbers are erased from orders after 30 days ---------------------------------------
+set role service_role;
+select t.clear();
+select t.order(:'dosa2', '+919500000001', hash => 'h-age-0000000000001') as aged \gset
+select t.clear();
+select t.order(:'dosa2', '+919500000002', hash => 'h-age-0000000000002') as fresh \gset
+reset role;
+update public.orders set created_at = now() - interval '31 days' where id = (:'aged'::jsonb ->> 'order_id')::uuid;
+select t.eq(app.clear_old_order_phones(30), 1, 'one order is past 30 days');
+select t.ok((select guest_phone is null and guest_phone_hash is not null and discount_label = 'Welcome offer' from t.row(:'aged')), 'its number is erased; the hash and discount stay');
+select t.ok((select guest_phone = '+919500000002' from t.row(:'fresh')), 'a recent order keeps the number for staff');
+select t.eq(app.clear_old_order_phones(30), 0, 'running again clears nothing more');
+set role service_role;
+select t.clear();
+select t.order(:'dosa2', '+919500000001', hash => 'h-age-0000000000003') as aged2 \gset
+select t.ok((select discount_status = 'none' from t.row(:'aged2')), 'the welcome offer still counts as used for that number');
+reset role;
+set role authenticated;
+select t.raises($$select app.clear_old_order_phones(0)$$, '42501', 'only the scheduler and the owner run the clearing');
+reset role;
+
 select 'ALL DATABASE TESTS PASSED' as result;

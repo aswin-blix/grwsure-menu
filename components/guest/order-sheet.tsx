@@ -168,7 +168,7 @@ export default function OrderSheet({ open, onClose }: { open: boolean; onClose: 
                     {couponError && <p className="feedback-error" role="alert">{couponError}</p>}
                   </div>
                 : <button type="button" className="order-link" onClick={() => setCouponOpen(true)}>Have a coupon code?</button>)}
-            {askPhone && <label className="feedback-field">Mobile number <span>Optional{offers.welcome ? ", for the offer" : ""}. Staff confirm it at the counter.</span>
+            {askPhone && <label className="feedback-field">Mobile number <span>Optional{offers.welcome ? ", for the offer" : ""}. Staff confirm it at the counter; it's removed from your order after 30 days.</span>
               <input value={phone} onChange={e => setPhone(e.target.value)} inputMode="tel" autoComplete="tel" placeholder="98765 43210" maxLength={20} />
             </label>}
             {askPhone && hasPhone && offers.guestList && <label className="feedback-consent">
