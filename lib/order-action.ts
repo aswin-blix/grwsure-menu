@@ -3,7 +3,7 @@ import { after } from "next/server";
 import { clientHash } from "./client-hash";
 import { consentText, normalisePhone } from "./guest-menu.mjs";
 import { notifyOrder } from "./push";
-import { MAX_LINES, MAX_QUANTITY, type CouponOffer, type OrderStatus, type WelcomeOffer } from "./order.mjs";
+import { MAX_LINES, MAX_QUANTITY, cleanGuestCount, type CouponOffer, type OrderStatus, type WelcomeOffer } from "./order.mjs";
 import { publicClient, serviceClient } from "./supabase/server";
 
 export type OrderInput = {
@@ -13,10 +13,12 @@ export type OrderInput = {
   /** Optional: a mobile number (for a welcome offer or a coupon that needs one), a coupon code,
    * and separately whether the guest agrees to the restaurant's offers list. */
   phone?: string; coupon?: string; offers?: boolean;
+  /** The bill this phone holds for the table (or joined by an invite), and how many guests. */
+  party?: string | null; guests?: number | null;
 };
 export type OrderResult =
   | { ok: true; demo: true }
-  | { ok: true; demo: false; token: string; number: number }
+  | { ok: true; demo: false; token: string; number: number; party: string }
   | { ok: false; error: string };
 
 export type OrderView = {
@@ -28,6 +30,9 @@ export type OrderView = {
   discount_status: "none" | "pending" | "applied" | "removed";
   /** While the restaurant hasn't accepted it: the guest may still cancel, and change it if ordering is open. */
   can_cancel: boolean; can_change: boolean;
+  /** The bill: friends at the table can add to it while it is open (by the table's code and the token). */
+  party_token: string | null; party_open: boolean; party_guests: number | null; party_orders: number; party_total: number;
+  table_code: string | null;
   items: { dish_id: string | null; name: string; option: string; price: number; quantity: number }[];
 };
 export type GuestChangeResult = { ok: true; order: OrderView } | { ok: false; error: string; order?: OrderView };
@@ -95,16 +100,29 @@ export async function placeOrder(input: OrderInput): Promise<OrderResult> {
     p_coupon: coupon || undefined,
     // The wording is built here, never taken from the browser, and stored with the contact.
     p_offers_consent: phone && input?.offers === true ? consentText(outlet.data.name) : undefined,
+    // The database checks the bill is this venue's and still open; otherwise it starts a new one.
+    p_party: typeof input?.party === "string" && UUID.test(input.party) ? input.party : undefined,
+    p_guest_count: cleanGuestCount(input?.guests) ?? undefined,
   });
   if (error) {
     if (GUEST_MESSAGES.has(error.code)) return { ok: false, error: error.message };
     if (error.code === "P0002") return { ok: false, error: "This menu doesn't take orders. Please ask the staff." };
     return { ok: false, error: "Something went wrong. Please try again." };
   }
-  const placed = data as { order_id: string; status_token: string; number: number };
+  const placed = data as { order_id: string; status_token: string; number: number; party_token: string };
   // Notify the restaurant's devices once the guest has their answer, so ordering isn't slowed.
   after(() => notifyOrder(placed.order_id, "new"));
-  return { ok: true, demo: false, token: placed.status_token, number: placed.number };
+  return { ok: true, demo: false, token: placed.status_token, number: placed.number, party: placed.party_token };
+}
+
+/** For a friend who opened an invite: whose bill it is, at which table, and whether it is open. */
+export type PartyInvite = { open: boolean; host: string; table_label: string };
+export async function getPartyInvite(outletSlug: string, token: string): Promise<PartyInvite | null> {
+  if (typeof token !== "string" || !UUID.test(token)) return null;
+  const { data, error } = await serviceClient().rpc("party_invite", { p_outlet_slug: String(outletSlug ?? ""), p_token: token });
+  // A failure is not "no such bill": the caller keeps the bill and the order checks it again.
+  if (error) throw new Error("Could not check the bill");
+  return data ? data as PartyInvite : null;
 }
 
 /** For the order sheet: the restaurant's offers right now, or null when it has none. */

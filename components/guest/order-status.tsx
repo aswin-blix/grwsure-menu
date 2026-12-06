@@ -111,7 +111,42 @@ function GuestActions({ token, order, onChange }: { token: string; order: OrderV
   </div>;
 }
 
-export default function OrderStatusView({ token, initial }: { token: string; initial: OrderView }) {
+/**
+ * The table's bill so far, and an invite for friends to order on it from their own phones.
+ * The invite goes once the bill is settled.
+ */
+function Bill({ order, invite, price }: { order: OrderView; invite?: { url: string; svg: string }; price: (n: number) => string }) {
+  const [shared, setShared] = useState("");
+  const together = Number(order.party_orders) > 1;
+  const canInvite = invite && order.party_open && order.status !== "cancelled";
+  if (!together && !canInvite) return null;
+
+  async function share() {
+    if (!invite) return;
+    try {
+      if (navigator.share) { await navigator.share({ title: `Order at ${order.outlet_name}`, url: invite.url }); return; }
+      await navigator.clipboard.writeText(invite.url);
+      setShared("Link copied. Send it to your friends.");
+    } catch { /* closed the share sheet, or copying was blocked: the link is shown below */ }
+  }
+
+  return <section className="order-bill" aria-label="Your bill">
+    {together && <p className="order-bill-total"><span>Your table's bill so far<small>{order.party_orders} orders{order.party_guests ? ` · ${order.party_guests} guests` : ""}</small></span><strong>{price(order.party_total)}</strong></p>}
+    {canInvite && <details className="order-invite">
+      <summary>Friends ordering from their own phones?</summary>
+      <p>Let them scan this code. Their orders go on this bill, so you pay together at the counter.</p>
+      {/* Made on the server from our own address and the bill's token; contains no user input. */}
+      <div className="order-invite-qr" role="img" aria-label="Code for friends to join this bill" dangerouslySetInnerHTML={{ __html: invite.svg }} />
+      <button type="button" className="order-outline" onClick={share}>Share the link</button>
+      <label className="feedback-field">Or copy the link
+        <input readOnly value={invite.url} onFocus={e => e.currentTarget.select()} />
+      </label>
+      {shared && <p className="order-meta" role="status">{shared}</p>}
+    </details>}
+  </section>;
+}
+
+export default function OrderStatusView({ token, initial, invite }: { token: string; initial: OrderView; invite?: { url: string; svg: string } }) {
   const [order, setOrder] = useState(initial);
   const [offline, setOffline] = useState(false);
 
@@ -177,6 +212,7 @@ export default function OrderStatusView({ token, initial }: { token: string; ini
       {order.discount_note && <p className="order-meta">{order.discount_note}</p>}
       {order.note && <p className="order-meta">Note for the kitchen: {order.note}</p>}
       {order.guest_changed_at && <p className="order-meta">You changed this order at {time(order.guest_changed_at)}.</p>}
+      <Bill order={order} invite={invite} price={price} />
       <GuestActions token={token} order={order} onChange={setOrder} />
       <p className="order-meta">
         Ordered at {time(order.created_at)}.{order.status !== "cancelled" && " Pay at the counter."}

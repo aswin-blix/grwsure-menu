@@ -34,6 +34,10 @@ export default function OrderSheet({ open, onClose }: { open: boolean; onClose: 
   const [coupon, setCoupon] = useState<CouponOffer | null>(null);
   const [couponError, setCouponError] = useState("");
   const [checking, startChecking] = useTransition();
+  // How many at the table: asked on a bill's first order, so staff can seat and serve well.
+  const [guests, setGuests] = useState<number | null>(null);
+  const [moreGuests, setMoreGuests] = useState(false);
+  const askGuests = !editing && !order.party;
   useEffect(() => {
     if (editing) return;
     let live = true;
@@ -93,11 +97,13 @@ export default function OrderSheet({ open, onClose }: { open: boolean; onClose: 
         const result = await placeOrder({
           outlet: order.outlet, menu: order.menu, table: order.table, items: toOrderItems(lines), name, note,
           phone: phone.trim(), coupon: coupon?.code ?? "", offers: hasPhone && joinList,
+          party: order.party?.token ?? null, guests: askGuests ? guests : null,
         });
         if (!result.ok) { setError(result.error); return; }
         order.clear();
-        setNote(""); setPhone(""); setJoinList(false); setCoupon(null); setCode(""); setCouponOpen(false);
+        setNote(""); setPhone(""); setJoinList(false); setCoupon(null); setCode(""); setCouponOpen(false); setGuests(null); setMoreGuests(false);
         if (result.demo) { setDemoDone(true); return; }
+        order.keepParty(result.party);
         rememberOrder({ token: result.token, number: result.number, outlet: order.outlet, at: Date.now() });
         dialog.current?.close();
         onClose();
@@ -181,6 +187,18 @@ export default function OrderSheet({ open, onClose }: { open: boolean; onClose: 
           </>}
           {editing && <p className="order-pay-note">Any discount on this order is worked out again for the new dishes.</p>}
           <p className="order-total"><span>Total</span><strong>{price(total)}</strong></p>
+          {askGuests && <fieldset className="order-guests">
+            <legend>How many of you? <span>Optional, so staff can seat and serve you</span></legend>
+            <div className="order-guest-choices">
+              {[1, 2, 3, 4, 5, 6].map(n => <button key={n} type="button" aria-pressed={!moreGuests && guests === n}
+                onClick={() => { setMoreGuests(false); setGuests(guests === n && !moreGuests ? null : n); }}>{n}</button>)}
+              <button type="button" aria-pressed={moreGuests} onClick={() => { setMoreGuests(!moreGuests); setGuests(moreGuests ? null : 7); }}>7+</button>
+            </div>
+            {moreGuests && <label className="feedback-field">Number of guests
+              <input type="number" inputMode="numeric" min={1} max={50} value={guests ?? ""} onChange={e => setGuests(e.target.value ? Number(e.target.value) : null)} />
+            </label>}
+          </fieldset>}
+          {!editing && order.invite && <p className="order-pay-note">Added to {order.invite.host ? `${order.invite.host}'s` : "your friend's"} bill. <button type="button" className="order-link" onClick={order.leaveParty}>Use my own bill</button></p>}
           <label className="feedback-field">Your name <span>Optional, so the staff can call you</span>
             <input value={name} onChange={e => setName(e.target.value)} maxLength={60} autoComplete="given-name" />
           </label>

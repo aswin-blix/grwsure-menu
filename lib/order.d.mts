@@ -26,3 +26,10 @@ export type CouponOffer = OfferTerms & {name:string;code:string;needs_phone:bool
 export function discountAmount(terms:{value_type:string;value:number;max_discount?:number|null}|null|undefined, subtotal:number):number;
 export function previewDiscount(input:{welcome:WelcomeOffer|null;coupon:CouponOffer|null;hasPhone:boolean;subtotal:number}):{label:string;amount:number;pending:boolean}|null;
 export function offerTerms(terms:OfferTerms, money:(amount:number)=>string):string;
+
+export const MAX_GUESTS: number;
+export const PARTY_HOURS: number;
+export function cleanGuestCount(value:unknown):number|null;
+export function partyKey(outlet:string, table:string):string;
+export type StoredParty = {token:string;at:number;invited:boolean};
+export function cleanParty(value:unknown, now?:number):StoredParty|null;

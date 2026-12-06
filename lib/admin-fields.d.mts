@@ -24,3 +24,5 @@ export function segmentFrom(value:unknown):GuestSegment;
 export const MAX_TABLE_CODES: number;
 export function tableLabels(prefix:unknown, from:unknown, to:unknown, existing?:string[]):{labels:string[];skipped:string[]}|{error:string};
 export function byLabel(a:unknown, b:unknown):number;
+export function seatsLine(guests:number|null|undefined, seats:number|null|undefined):{text:string;over:boolean};
+export function billName(names:(string|null|undefined)[]|null|undefined, firstOrder:number):string;

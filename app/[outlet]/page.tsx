@@ -9,6 +9,18 @@ import { photoBase } from "../../lib/supabase/server";
 import "../../components/guest/guest.css";
 
 type Params = Promise<{ outlet: string }>;
+type Search = Promise<{ t?: string | string[]; party?: string | string[] }>;
+
+const TABLE = /^[a-z0-9]{4,16}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** The table code (and a friend's bill invite) a QR code brought, passed on to the chosen menu. */
+function carried(search: Awaited<Search>): string {
+  const one = (v?: string | string[]) => (Array.isArray(v) ? v[0] : v) ?? "";
+  const t = one(search.t), party = one(search.party);
+  if (!TABLE.test(t)) return "";
+  return `?t=${t}${UUID.test(party) ? `&party=${party}` : ""}`;
+}
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const outlet = await getOutlet((await params).outlet);
@@ -16,9 +28,9 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   return { title, robots: { index: false, follow: false } };
 }
 
-export default function Page({ params }: { params: Params }) {
+export default function Page({ params, searchParams }: { params: Params; searchParams: Search }) {
   return <Suspense fallback={<p className="guest-loading" role="status">Opening the menus…</p>}>
-    <OutletMenus params={params} />
+    <OutletMenus params={params} searchParams={searchParams} />
   </Suspense>;
 }
 
@@ -34,8 +46,10 @@ function localNow(timeZone: string): { date: string; time: string } {
   try { return read(timeZone); } catch { return read("Asia/Kolkata"); }
 }
 
-async function OutletMenus({ params }: { params: Params }) {
-  const outlet = await getOutlet((await params).outlet);
+async function OutletMenus({ params, searchParams }: { params: Params; searchParams: Search }) {
+  const [outlet, search] = await Promise.all([params.then(p => getOutlet(p.outlet)), searchParams]);
+  // A table's QR code that opens this list: the menu chosen keeps the table, so guests can order.
+  const keep = carried(search);
   if (!outlet) notFound();
   if (!outlet.features.online) return <Unavailable name={outlet.name} />;
   await io(); // today's date and time must be read per request, not frozen into the page
@@ -52,7 +66,7 @@ async function OutletMenus({ params }: { params: Params }) {
     <h1>{outlet.name}</h1>
     {outlet.tagline && <p className="outlet-tagline">{outlet.tagline}</p>}
     {menus.length ? <ul>{menus.map(menu => <li key={menu.slug}>
-      <a href={`/${outlet.slug}/${menu.slug}/`}><strong>{menu.title}</strong>{menu.subtitle && <span>{menu.subtitle}</span>}<span aria-hidden="true" className="outlet-arrow">›</span></a>
+      <a href={`/${outlet.slug}/${menu.slug}/${keep}`}><strong>{menu.title}</strong>{menu.subtitle && <span>{menu.subtitle}</span>}<span aria-hidden="true" className="outlet-arrow">›</span></a>
     </li>)}</ul> : <p>The menu will be available here soon.</p>}
     <footer>Powered by GRWSURE. No app needed.</footer>
   </main>;

@@ -68,7 +68,7 @@ export async function createAccount(_state: ActionState, form: FormData): Promis
     const outlet = check(await db.from("outlets").insert({ account_id: account.id, slug: address, name: venue }).select("id").single()).data;
     // A first draft menu and its QR code, so the owner can start adding dishes straight away.
     const menu = check(await db.from("menus").insert({ account_id: account.id, outlet_id: outlet.id, slug: "menu", title: "Menu" }).select("id").single()).data;
-    await insertQr(db, account.id, outlet.id, menu.id, "Menu", false);
+    await insertQr(db, account.id, outlet.id, menu.id, "Menu", { isTable: false });
     if (ownerEmail) await addMember(account.id, ownerEmail, "owner");
   });
   if (result?.error) {
@@ -140,7 +140,7 @@ export async function createOutlet(accountId: string, _state: ActionState, form:
     const address = slug(text(form, "slug", { max: 60 }) || slugify(name));
     const outlet = check(await db.from("outlets").insert({ account_id: session.account.id, slug: address, name }).select("id").single()).data;
     const menu = check(await db.from("menus").insert({ account_id: session.account.id, outlet_id: outlet.id, slug: "menu", title: "Menu" }).select("id").single()).data;
-    await insertQr(db, session.account.id, outlet.id, menu.id, "Menu", false);
+    await insertQr(db, session.account.id, outlet.id, menu.id, "Menu", { isTable: false });
     refresh();
     return `Added ${name} at /${address}/.`;
   });

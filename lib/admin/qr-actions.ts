@@ -2,7 +2,7 @@
 import { refresh } from "next/cache";
 import { AdminError, authoriseAccount } from "./auth";
 import { tableLabels } from "../admin-fields.mjs";
-import { attempt, check, checked, text, type ActionState } from "./form";
+import { attempt, check, checked, text, whole, type ActionState } from "./form";
 import { insertQr } from "./qr";
 
 /** "<venue id>:" opens the venue's list of menus; "<venue id>:<menu id>" opens that menu. */
@@ -21,7 +21,7 @@ export async function createQr(accountId: string, _state: ActionState, form: For
     const session = await authoriseAccount(accountId);
     const label = text(form, "label", { required: true, label: "a label, for example Table 4", max: 60 });
     const target = await destination(session, form);
-    await insertQr(session.db, session.account.id, target.outletId, target.menuId, label, checked(form, "is_table"));
+    await insertQr(session.db, session.account.id, target.outletId, target.menuId, label, { isTable: checked(form, "is_table"), seats: seats(form) });
     refresh();
     return `Created the QR code for ${label}.`;
   });
@@ -36,9 +36,31 @@ export async function updateQr(accountId: string, qrId: string, _state: ActionSt
       outlet_id: target.outletId, menu_id: target.menuId,
       is_active: form.get("is_active") === "on",
       is_table: checked(form, "is_table"),
+      seats: seats(form),
     }).eq("id", qrId).eq("account_id", session.account.id));
     refresh();
     return "Saved. Printed copies of this code now follow the new setting.";
+  });
+}
+
+/** Seats at a table from a form: blank means not said. */
+function seats(form: FormData): number | null {
+  return String(form.get("seats") ?? "").trim() ? whole(form, "seats", "the seats", { min: 1, max: 50 }) : null;
+}
+
+/** The same number of seats at every table of a venue, for example 4. Blank clears it. */
+export async function setVenueSeats(accountId: string, _state: ActionState, form: FormData): Promise<ActionState> {
+  return attempt(async () => {
+    const session = await authoriseAccount(accountId);
+    const outlet = session.account.outlets.find(o => o.id === String(form.get("outlet") ?? ""));
+    if (!outlet) throw new AdminError("Please choose a venue.");
+    const value = seats(form);
+    const { data } = check(await session.db.from("qr_links").update({ seats: value })
+      .eq("account_id", session.account.id).eq("outlet_id", outlet.id).eq("is_table", true).select("id"));
+    refresh();
+    if (data.length === 0) return `${outlet.name} has no table codes yet.`;
+    return value ? `${data.length} ${data.length === 1 ? "table" : "tables"} at ${outlet.name} now have ${value} ${value === 1 ? "seat" : "seats"}.`
+      : `Seats cleared for ${data.length} ${data.length === 1 ? "table" : "tables"} at ${outlet.name}.`;
   });
 }
 
@@ -51,7 +73,8 @@ export async function createTableCodes(accountId: string, _state: ActionState, f
     const run = tableLabels(form.get("prefix"), String(form.get("from") ?? "").trim(), String(form.get("to") ?? "").trim(), existing.map(e => e.label));
     if ("error" in run) throw new AdminError(run.error);
     if (run.labels.length === 0) throw new AdminError(`All of these already exist: ${run.skipped.join(", ")}.`);
-    for (const label of run.labels) await insertQr(session.db, session.account.id, target.outletId, target.menuId, label, true);
+    const perTable = seats(form);
+    for (const label of run.labels) await insertQr(session.db, session.account.id, target.outletId, target.menuId, label, { seats: perTable });
     refresh();
     const made = `Created ${run.labels.length} table ${run.labels.length === 1 ? "code" : "codes"} (${run.labels[0]}${run.labels.length > 1 ? ` to ${run.labels.at(-1)}` : ""}).`;
     return run.skipped.length ? `${made} Already there: ${run.skipped.join(", ")}.` : made;

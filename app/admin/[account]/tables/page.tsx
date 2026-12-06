@@ -5,10 +5,10 @@ import { OrdersLive } from "../../../../components/admin/orders-live";
 import { SettleTotal } from "../../../../components/admin/settle-total";
 import { Pill } from "../../../../components/admin/shell";
 import { planAllows, requireAccount } from "../../../../lib/admin/auth";
-import { settleTable } from "../../../../lib/admin/table-actions";
-import { byLabel } from "../../../../lib/admin-fields.mjs";
+import { setPartyGuests, settleTable } from "../../../../lib/admin/table-actions";
+import { billName, byLabel, seatsLine } from "../../../../lib/admin-fields.mjs";
 import { formatPrice } from "../../../../lib/guest-menu.mjs";
-import { ORDER_STATUS, type OrderStatus } from "../../../../lib/order.mjs";
+import { MAX_GUESTS, ORDER_STATUS, type OrderStatus } from "../../../../lib/order.mjs";
 import { itemsSummary } from "../../../../lib/push-message.mjs";
 
 export const metadata: Metadata = { title: "Tables" };
@@ -17,10 +17,14 @@ type Params = Promise<{ account: string }>;
 type Search = Promise<{ view?: string; days?: string; table?: string }>;
 type Item = { position: number; name: string; option_label: string; quantity: number };
 type OpenOrder = {
-  id: string; number: number; qr_link_id: string | null; outlet_id: string; table_label: string; guest_name: string; status: OrderStatus;
+  id: string; number: number; qr_link_id: string | null; outlet_id: string; party_id: string; table_label: string; guest_name: string; status: OrderStatus;
   total: number; discount_status: string; created_at: string; order_items: Item[];
+  // Every order of the bill, paid ones too, so its name stays the same while it is paid in parts.
+  party: { guest_count: number | null; orders: { guest_name: string; created_at: string }[] } | null;
 };
-type Code = { id: string; outlet_id: string; label: string; is_table: boolean };
+type Code = { id: string; outlet_id: string; label: string; is_table: boolean; seats: number | null };
+/** One party's orders at a table: guests who pay together. */
+type Bill = { id: string; name: string; guests: number | null; orders: OpenOrder[]; total: number };
 
 const PERIODS = [7, 30, 90] as const;
 const time = (value: string) => new Intl.DateTimeFormat("en-IN", { timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(value));
@@ -55,8 +59,8 @@ type Outlets = Awaited<ReturnType<typeof requireAccount>>["account"]["outlets"];
 async function Board({ db, accountId, outlets, currency }: { db: Db; accountId: string; outlets: Outlets; currency: (id: string) => string }) {
   const since = new Date(Date.now() - 18 * 3600_000).toISOString();
   const [codes, open, paid] = await Promise.all([
-    db.from("qr_links").select("id, outlet_id, label, is_table").eq("account_id", accountId).eq("is_active", true),
-    db.from("orders").select("id, number, qr_link_id, outlet_id, table_label, guest_name, status, total, discount_status, created_at, order_items(position, name, option_label, quantity)")
+    db.from("qr_links").select("id, outlet_id, label, is_table, seats").eq("account_id", accountId).eq("is_active", true),
+    db.from("orders").select("id, number, qr_link_id, outlet_id, party_id, table_label, guest_name, status, total, discount_status, created_at, order_items(position, name, option_label, quantity), party:table_parties(guest_count, orders(guest_name, created_at))")
       .eq("account_id", accountId).is("settled_at", null).neq("status", "cancelled").gte("created_at", since).order("created_at"),
     // Bills settled in the last 30 minutes, so a free table shows what was just paid.
     db.from("orders").select("qr_link_id, total, settled_at").eq("account_id", accountId).neq("status", "cancelled")
@@ -74,6 +78,8 @@ async function Board({ db, accountId, outlets, currency }: { db: Db; accountId: 
     else if (o.settled_at === seen.at) seen.total += Number(o.total);
   }
   const orders = open.data as OpenOrder[];
+  // How many guests each open bill has (the guest's answer, or staff's correction).
+  const guestCount = new Map(orders.map(o => [o.party_id, o.party?.guest_count ?? null]));
   const byTable = new Map<string, OpenOrder[]>();
   for (const o of orders) {
     const key = o.qr_link_id ?? `label:${o.outlet_id}:${o.table_label}`;
@@ -96,8 +102,8 @@ async function Board({ db, accountId, outlets, currency }: { db: Db; accountId: 
       return <section key={outlet.id} aria-labelledby={`venue-${outlet.id}`}>
         {outlets.length > 1 && <h3 id={`venue-${outlet.id}`}>{outlet.name}</h3>}
         <div className="admin-table-board">
-          {tiles.map(c => <TableTile key={c.id} accountId={accountId} code={c} orders={byTable.get(c.id) ?? []} settled={lastBill.get(c.id)} money={currency(outlet.id)} />)}
-          {loose.map(list => <TableTile key={list[0].id} accountId={accountId} code={null} orders={list} money={currency(outlet.id)} />)}
+          {tiles.map(c => <TableTile key={c.id} accountId={accountId} code={c} orders={byTable.get(c.id) ?? []} guestCount={guestCount} settled={lastBill.get(c.id)} money={currency(outlet.id)} />)}
+          {loose.map(list => <TableTile key={list[0].id} accountId={accountId} code={null} orders={list} guestCount={guestCount} money={currency(outlet.id)} />)}
         </div>
       </section>;
     })}
@@ -106,10 +112,23 @@ async function Board({ db, accountId, outlets, currency }: { db: Db; accountId: 
 
 type Settled = { at: string; total: number };
 
-function TableTile({ accountId, code, orders, settled, money }: { accountId: string; code: Code | null; orders: OpenOrder[]; settled?: Settled; money: string }) {
+/** A table's orders split into bills (parties), first order first. */
+function billsOf(orders: OpenOrder[], guestCount: Map<string, number | null>): Bill[] {
+  const groups = new Map<string, OpenOrder[]>();
+  for (const o of orders) groups.set(o.party_id, [...(groups.get(o.party_id) ?? []), o]);
+  return [...groups.entries()].map(([id, list]) => ({
+    id, name: billName([...(list[0].party?.orders ?? list)].sort((a, b) => a.created_at.localeCompare(b.created_at)).map(o => o.guest_name), list[0].number), guests: guestCount.get(id) ?? null, orders: list,
+    total: list.reduce((sum, o) => sum + Number(o.total), 0),
+  }));
+}
+
+function TableTile({ accountId, code, orders, guestCount, settled, money }: {
+  accountId: string; code: Code | null; orders: OpenOrder[]; guestCount: Map<string, number | null>; settled?: Settled; money: string;
+}) {
   const label = code?.label || orders[0]?.table_label || "No table";
   const price = (amount: number) => formatPrice(Number(amount), money);
-  const bill = orders.reduce((sum, o) => sum + Number(o.total), 0);
+  const bills = billsOf(orders, guestCount);
+  const total = bills.reduce((sum, b) => sum + b.total, 0);
   // Free is the normal state: a quiet grey pill, not the red of "off".
   const state = orders.length === 0 ? { tone: undefined, text: "Free" }
     : orders.some(o => o.status === "new") ? { tone: "warn" as const, text: "New order" }
@@ -118,38 +137,64 @@ function TableTile({ accountId, code, orders, settled, money }: { accountId: str
   const pending = orders.filter(o => o.discount_status === "pending").length;
   const ago = (at: string) => Math.max(0, Math.round((Date.now() - new Date(at).getTime()) / 60000));
   const minutes = orders.length ? ago(orders[0].created_at) : 0;
+  const known = bills.filter(b => b.guests !== null);
+  const seats = seatsLine(known.length ? known.reduce((n, b) => n + (b.guests ?? 0), 0) : null, code?.seats ?? null);
   return <article className={`admin-table-tile is-${orders.length ? "open" : "free"}`} aria-label={label}>
     <header><h4>{label}</h4><Pill tone={state.tone}>{state.text}</Pill></header>
+    {seats.text && <p className={seats.over ? "admin-table-warn" : "admin-table-seats"}>{seats.text}{seats.over ? ": more guests than seats" : ""}</p>}
     {orders.length === 0 ? <p className="admin-muted">{settled ? `Bill settled ${price(settled.total)} · ${ago(settled.at)} min ago` : "Ready for guests"}</p> : <>
-      <p className="admin-table-bill"><strong>{price(bill)}</strong> · {orders.length} {orders.length === 1 ? "order" : "orders"} · {minutes} min</p>
+      <p className="admin-table-bill"><strong>{price(total)}</strong> · {bills.length > 1 ? `${bills.length} bills · ` : ""}{orders.length} {orders.length === 1 ? "order" : "orders"} · {minutes} min</p>
       {pending > 0 && <p className="admin-table-warn">{pending === 1 ? "A discount" : `${pending} discounts`} to confirm</p>}
       <details>
-        <summary>Orders and bill</summary>
-        {/* Each order can be paid on its own: two parties at one table settle separately. */}
-        {code ? <ActionForm action={settleTable.bind(null, accountId, code.id)} confirm={`Mark the ticked orders at ${label} as paid? When none are left, the table shows free for the next guests.`}>
-          <ul className="admin-table-orders">
-            {orders.map(o => <li key={o.id}>
-              <label className="admin-table-pay">
-                <input type="checkbox" name="order" value={o.id} data-amount={Number(o.total)} defaultChecked aria-label={`Order #${o.number}, ${price(o.total)}`} />
-                <span><strong>#{o.number}</strong>{o.guest_name ? ` ${o.guest_name}` : ""} · {ORDER_STATUS[o.status].staff} · {time(o.created_at)}<br /><small>{itemsSummary(o.order_items)}</small></span>
-              </label>
-              <strong>{price(o.total)}</strong>
-            </li>)}
-          </ul>
-          {orders.length > 1 && <p className="admin-muted admin-table-hint">Paying separately? Untick the orders of the guests still eating.</p>}
-          <Submit className="admin-button small go" pendingText="Settling…"><SettleTotal total={bill} count={orders.length} currency={money} /></Submit>
-        </ActionForm> : <ul className="admin-table-orders">
-          {orders.map(o => <li key={o.id}>
-            <span><strong>#{o.number}</strong>{o.guest_name ? ` ${o.guest_name}` : ""} · {ORDER_STATUS[o.status].staff} · {time(o.created_at)}<br /><small>{itemsSummary(o.order_items)}</small></span>
-            <strong>{price(o.total)}</strong>
-          </li>)}
-        </ul>}
+        <summary>{bills.length > 1 ? "Bills and orders" : "Orders and bill"}</summary>
+        {bills.map(bill => <BillGroup key={bill.id} accountId={accountId} code={code} label={label} bill={bill} named={bills.length > 1} price={price} money={money} />)}
+        {/* Guests who pay together for the whole table: every bill at once. */}
+        {code && bills.length > 1 && <ActionForm action={settleTable.bind(null, accountId, code.id)} className="admin-table-all"
+          confirm={`Mark every bill at ${label} as paid (${price(total)})? The table then shows free for the next guests.`}>
+          {orders.map(o => <input key={o.id} type="hidden" name="order" value={o.id} />)}
+          <Submit className="admin-button small secondary" pendingText="Settling…">Settle whole table · {price(total)}</Submit>
+        </ActionForm>}
       </details>
     </>}
   </article>;
 }
 
-type ReportRow = { qr_link_id: string | null; outlet_id: string; label: string; orders: number; sales: number; average: number; last_order_at: string };
+/** One party's orders: tick the ones being paid, and the number of guests on the bill. */
+function BillGroup({ accountId, code, label, bill, named, price, money }: {
+  accountId: string; code: Code | null; label: string; bill: Bill; named: boolean; price: (n: number) => string; money: string;
+}) {
+  const lines = bill.orders.map(o => <span key={o.id}><strong>#{o.number}</strong>{o.guest_name ? ` ${o.guest_name}` : ""} · {ORDER_STATUS[o.status].staff} · {time(o.created_at)}<br /><small>{itemsSummary(o.order_items)}</small></span>);
+  const perGuest = bill.guests ? ` · ${price(bill.total / bill.guests)} each` : "";
+  return <section className={named ? "admin-table-party" : undefined} aria-label={named ? bill.name : undefined}>
+    {named && <h5>{bill.name} <span>· {price(bill.total)}{bill.guests ? ` · ${bill.guests} ${bill.guests === 1 ? "guest" : "guests"}` : ""}</span></h5>}
+    {/* Each order can be paid on its own, too: guests on one bill who still split it. */}
+    {code ? <ActionForm action={settleTable.bind(null, accountId, code.id)} confirm={`Mark the ticked orders${named ? ` on ${bill.name}` : ""} at ${label} as paid? When none are left, the table shows free for the next guests.`}>
+      <ul className="admin-table-orders">
+        {bill.orders.map((o, i) => <li key={o.id}>
+          <label className="admin-table-pay">
+            <input type="checkbox" name="order" value={o.id} data-amount={Number(o.total)} defaultChecked aria-label={`Order #${o.number}, ${price(o.total)}`} />
+            {lines[i]}
+          </label>
+          <strong>{price(o.total)}</strong>
+        </li>)}
+      </ul>
+      {bill.orders.length > 1 && !named && <p className="admin-muted admin-table-hint">Paying separately? Untick the orders of the guests still eating.</p>}
+      <Submit className="admin-button small go" pendingText="Settling…"><SettleTotal total={bill.total} count={bill.orders.length} currency={money} /></Submit>
+    </ActionForm> : <ul className="admin-table-orders">
+      {bill.orders.map((o, i) => <li key={o.id}>{lines[i]}<strong>{price(o.total)}</strong></li>)}
+    </ul>}
+    <ActionForm action={setPartyGuests.bind(null, accountId, bill.id)} className="admin-table-guests">
+      <label>Guests
+        <input name="guests" aria-label={`Guests on ${named ? bill.name : "this bill"}`} type="number" inputMode="numeric" min={1} max={MAX_GUESTS} defaultValue={bill.guests ?? ""} placeholder="?" />
+      </label>
+      <Submit className="admin-button small secondary" pendingText="Saving…">Save</Submit>
+      {perGuest && <small className="admin-muted">{perGuest.slice(3)}</small>}
+    </ActionForm>
+  </section>;
+}
+
+type ReportRow = { qr_link_id: string | null; outlet_id: string; label: string; orders: number; sales: number; average: number; last_order_at: string;
+  bills: number; guests: number; per_guest: number | null };
 
 /** Orders and sales by table over a period, and one table's orders. */
 async function History({ db, accountId, base, outlets, currency, days: rawDays, table }: {
@@ -175,13 +220,14 @@ async function History({ db, accountId, base, outlets, currency, days: rawDays, 
         const total = mine.reduce((sum, r) => sum + Number(r.sales), 0);
         return <section key={outlet.id} className="admin-card" aria-label={outlet.name}>
           <h3 style={{ marginTop: 0 }}>{outlets.length > 1 ? `${outlet.name}: ` : ""}{price(total)} from {mine.reduce((n, r) => n + Number(r.orders), 0)} orders</h3>
-          <p className="admin-muted">Busiest first. Cancelled orders are left out; amounts are after discounts.</p>
+          <p className="admin-muted">Busiest first. Cancelled orders are left out; amounts are after discounts. A bill is one party's orders; spend per guest counts the bills whose guest count is known.</p>
           <div className="admin-table-scroll">
             <table className="admin-table-report">
-              <thead><tr><th scope="col">Table</th><th scope="col">Orders</th><th scope="col">Sales</th><th scope="col">Average bill</th><th scope="col">Last order</th></tr></thead>
+              <thead><tr><th scope="col">Table</th><th scope="col">Orders</th><th scope="col">Sales</th><th scope="col">Average order</th><th scope="col">Bills</th><th scope="col">Guests</th><th scope="col">Per guest</th><th scope="col">Last order</th></tr></thead>
               <tbody>{mine.map(r => <tr key={r.qr_link_id ?? r.label}>
                 <th scope="row">{r.qr_link_id ? <Link href={link(days, r.qr_link_id)}>{r.label || "No name"}</Link> : <>{r.label || "No table"} <small>(code deleted)</small></>}</th>
-                <td>{r.orders}</td><td>{price(r.sales)}</td><td>{price(r.average)}</td><td>{day(r.last_order_at)}</td>
+                <td>{r.orders}</td><td>{price(r.sales)}</td><td>{price(r.average)}</td><td>{r.bills}</td><td>{Number(r.guests) || "–"}</td>
+                <td>{r.per_guest === null ? "–" : price(r.per_guest)}</td><td>{day(r.last_order_at)}</td>
               </tr>)}</tbody>
             </table>
           </div>
@@ -199,6 +245,7 @@ async function TableOrders({ db, accountId, row, days, back, money }: { db: Db; 
   return <section className="admin-card" aria-labelledby="table-history">
     <p><Link href={back}>← All tables</Link></p>
     <h3 id="table-history" style={{ marginTop: 0 }}>{row.label}: {row.orders} {Number(row.orders) === 1 ? "order" : "orders"}, {price(row.sales)} in the last {days} days</h3>
+    {Number(row.guests) > 0 && <p className="admin-muted">{row.bills} {Number(row.bills) === 1 ? "bill" : "bills"} · {row.guests} {Number(row.guests) === 1 ? "guest" : "guests"}{row.per_guest === null ? "" : ` · ${price(row.per_guest)} per guest`}</p>}
     <ul className="admin-table-orders">
       {data.map(o => <li key={o.id}>
         <span><strong>#{o.number}</strong> {day(o.created_at)}, {time(o.created_at)} · {ORDER_STATUS[o.status as OrderStatus].staff}

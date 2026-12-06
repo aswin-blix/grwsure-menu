@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {ORDER_STATUS, ORDER_STEPS, basketCount, basketFromOrder, cleanEditing, discountAmount, editingKey, offerTerms, previewDiscount, basketLines, basketTotal, cleanBasket, isFinished, orderableVariants, setQuantity, toOrderItems, variantKey} from "../lib/order.mjs";
+import {ORDER_STATUS, ORDER_STEPS, MAX_GUESTS, basketCount, cleanGuestCount, cleanParty, partyKey, basketFromOrder, cleanEditing, discountAmount, editingKey, offerTerms, previewDiscount, basketLines, basketTotal, cleanBasket, isFinished, orderableVariants, setQuantity, toOrderItems, variantKey} from "../lib/order.mjs";
 
 const dosa = {id: "d1", name: "Dosa", price: 80, options: []};
 const biryani = {id: "d2", name: "Biryani", price: null, options: [{label: "Half", price: 180}, {label: "Full", price: 320}]};
@@ -119,4 +119,23 @@ test("offers read plainly", () => {
   const money = n => `₹${n}`;
   assert.equal(offerTerms(welcome, money), "10% off (up to ₹50) on orders of ₹100 or more");
   assert.equal(offerTerms(flat, money), "₹30 off");
+});
+
+test("a guest count is a whole number from 1 to 50, or nothing", () => {
+  assert.equal(cleanGuestCount(4), 4);
+  assert.equal(cleanGuestCount("3"), 3);
+  assert.equal(cleanGuestCount(MAX_GUESTS), 50);
+  for (const bad of [0, 51, -2, 2.5, "two", "", null, undefined, {}]) assert.equal(cleanGuestCount(bad), null, String(bad));
+});
+
+test("the phone keeps its bill per table, for up to 18 hours", () => {
+  const now = Date.UTC(2026, 11, 6, 12);
+  const token = "0f8fad5b-d9cb-469f-a165-70867728950e";
+  assert.equal(partyKey("hotel-mano", "abcd1234"), "grwsure-party:hotel-mano:abcd1234");
+  assert.deepEqual(cleanParty({token, at: now - 3600_000}, now), {token, at: now - 3600_000, invited: false});
+  assert.deepEqual(cleanParty({token, at: now, invited: true}, now), {token, at: now, invited: true});
+  assert.equal(cleanParty({token, at: now - 19 * 3600_000}, now), null, "too old");
+  assert.equal(cleanParty({token: "not-a-token", at: now}, now), null);
+  assert.equal(cleanParty({token, at: now + 3600_000}, now), null, "from the future");
+  assert.equal(cleanParty(null, now), null);
 });

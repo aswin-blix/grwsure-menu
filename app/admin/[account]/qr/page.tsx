@@ -4,7 +4,7 @@ import { ActionForm, Submit } from "../../../../components/admin/action-form";
 import { Field, Pill } from "../../../../components/admin/shell";
 import { requireAccount, type AdminAccount } from "../../../../lib/admin/auth";
 import { qrSvg, qrUrl, siteUrl } from "../../../../lib/admin/qr";
-import { createQr, createTableCodes, updateQr } from "../../../../lib/admin/qr-actions";
+import { createQr, createTableCodes, setVenueSeats, updateQr } from "../../../../lib/admin/qr-actions";
 import { byLabel } from "../../../../lib/admin-fields.mjs";
 
 export const metadata: Metadata = { title: "QR codes" };
@@ -16,7 +16,7 @@ export default async function QrPage({ params }: { params: Params }) {
   const { account: accountId } = await params;
   const { db, account } = await requireAccount(accountId);
   const [links, menus, totals, base] = await Promise.all([
-    db.from("qr_links").select("id, outlet_id, menu_id, code, label, is_active, is_table").eq("account_id", account.id).order("label"),
+    db.from("qr_links").select("id, outlet_id, menu_id, code, label, is_active, is_table, seats").eq("account_id", account.id).order("label"),
     db.from("menus").select("id, outlet_id, title, published_version_id").eq("account_id", account.id).is("deleted_at", null).order("title"),
     db.rpc("qr_scan_totals", { p_account: account.id }),
     siteUrl(),
@@ -46,7 +46,7 @@ export default async function QrPage({ params }: { params: Params }) {
               {link.is_active && !link.is_table && <Pill>Not a table</Pill>}
             </div>
             <p className="admin-muted" style={{ margin: "4px 0 10px" }}>
-              {qrUrl(base, link.code)} · {total?.total ?? 0} scans, {total?.last_30_days ?? 0} in the last 30 days
+              {qrUrl(base, link.code)} · {link.is_table && link.seats ? `${link.seats} ${link.seats === 1 ? "seat" : "seats"} · ` : ""}{total?.total ?? 0} scans, {total?.last_30_days ?? 0} in the last 30 days
             </p>
             <p className="admin-actions">
               <a className="admin-button secondary small" href={`/admin/${account.id}/qr/${link.id}/png/`} download={`qr-${link.code}.png`}>Download PNG</a>
@@ -59,6 +59,7 @@ export default async function QrPage({ params }: { params: Params }) {
                 <Destination account={account} menus={menus.data!} outletId={outlet?.id} menuId={link.menu_id} />
                 <label className="admin-check"><input type="checkbox" name="is_active" defaultChecked={link.is_active} /> Code works (untick to switch it off)</label>
                 <label className="admin-check"><input type="checkbox" name="is_table" defaultChecked={link.is_table} /> This code is on a table (shown on the table board)</label>
+                <SeatsField value={link.seats} />
                 <Submit>Save</Submit>
               </ActionForm>
             </details>
@@ -76,7 +77,19 @@ export default async function QrPage({ params }: { params: Params }) {
           <Field label="To"><input name="to" type="number" min={0} defaultValue={10} required /></Field>
         </div>
         <Destination account={account} menus={menus.data!} />
+        <SeatsField label="Seats at each table" />
         <Submit pendingText="Creating…">Create table codes</Submit>
+      </ActionForm>
+      <h3 style={{ margin: "22px 0 4px" }}>Seats at every table</h3>
+      <p className="admin-muted">The same number for all table codes of a venue. The table board compares it with the guests a table has; change a single table under its code.</p>
+      <ActionForm action={setVenueSeats.bind(null, account.id)}>
+        <div className="admin-grid two">
+          <Field label="Venue">
+            <select name="outlet" required>{account.outlets.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select>
+          </Field>
+          <SeatsField />
+        </div>
+        <Submit className="admin-button secondary" pendingText="Saving…">Set seats</Submit>
       </ActionForm>
     </section>
     <section className="admin-card" aria-labelledby="new-qr">
@@ -86,10 +99,18 @@ export default async function QrPage({ params }: { params: Params }) {
         <Field label="Label" hint="For example: Table 4, Entrance, Room service"><input name="label" required maxLength={60} /></Field>
         <Destination account={account} menus={menus.data!} />
         <label className="admin-check"><input type="checkbox" name="is_table" defaultChecked /> This code is on a table (shown on the table board)</label>
+        <SeatsField />
         <Submit pendingText="Creating…">Create QR code</Submit>
       </ActionForm>
     </section>
   </>;
+}
+
+/** Seats at a table: optional, 1 to 50. */
+function SeatsField({ value, label = "Seats" }: { value?: number | null; label?: string }) {
+  return <Field label={label} hint="Optional. Blank: not said">
+    <input name="seats" type="number" inputMode="numeric" min={1} max={50} defaultValue={value ?? ""} placeholder="4" />
+  </Field>;
 }
 
 /** Venue and menu in one list: "Venue: all menus" or "Venue: a menu". */

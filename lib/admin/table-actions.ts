@@ -3,8 +3,10 @@ import { refresh } from "next/cache";
 import { AdminError, authoriseAccount } from "./auth";
 import { attempt, check, dbMessage, type ActionState } from "./form";
 import { formatPrice } from "../guest-menu.mjs";
+import { cleanGuestCount, MAX_GUESTS } from "../order.mjs";
 
-// The table board's actions. The database checks the rules (supabase/migrations/20261213000000_tables.sql).
+// The table board's actions. The database checks the rules (supabase/migrations/20261213000000_tables.sql
+// and 20261214000000_seats_and_bills.sql).
 
 /**
  * The guests paid: the ticked orders of the table are settled (all of them, or one party's when
@@ -36,5 +38,20 @@ export async function moveOrder(accountId: string, orderId: string, _state: Acti
     if (data.length === 0) throw new AdminError("This order no longer exists. Please reload the page.");
     refresh();
     return `Moved to ${data[0].table_label}.`;
+  });
+}
+
+/** Staff correct how many guests are on a bill (blank: not known). Drives guests vs seats and spend per guest. */
+export async function setPartyGuests(accountId: string, partyId: string, _state: ActionState, form: FormData): Promise<ActionState> {
+  return attempt(async () => {
+    const session = await authoriseAccount(accountId);
+    const raw = String(form.get("guests") ?? "").trim();
+    const guests = cleanGuestCount(raw);
+    if (raw && guests === null) throw new AdminError(`Please enter between 1 and ${MAX_GUESTS} guests, or leave it blank.`);
+    const { data } = check(await session.db.from("table_parties").update({ guest_count: guests })
+      .eq("id", partyId).eq("account_id", session.account.id).select("id"));
+    if (data.length === 0) throw new AdminError("This bill no longer exists. Please reload the page.");
+    refresh();
+    return guests === null ? "Guest count cleared." : `${guests} ${guests === 1 ? "guest" : "guests"} on this bill.`;
   });
 }

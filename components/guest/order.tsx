@@ -2,8 +2,8 @@
 import dynamic from "next/dynamic";
 import { createContext, use, useEffect, useMemo, useState, type ReactNode } from "react";
 import { formatPrice, type GuestDish, type GuestMenu } from "../../lib/guest-menu.mjs";
-import { getOrderStatus } from "../../lib/order-action";
-import { basketCount, basketLines, basketTotal, cleanBasket, cleanEditing, editingKey, orderableVariants, setQuantity, type Basket, type Editing } from "../../lib/order.mjs";
+import { getOrderStatus, getPartyInvite, type PartyInvite } from "../../lib/order-action";
+import { basketCount, basketLines, basketTotal, cleanBasket, cleanEditing, cleanParty, editingKey, orderableVariants, partyKey, setQuantity, type Basket, type Editing, type StoredParty } from "../../lib/order.mjs";
 
 // The order sheet (and the animation library it uses) is downloaded when the guest adds a
 // first dish, so a guest who only reads the menu never pays for it.
@@ -15,6 +15,8 @@ const OrderSheet = dynamic(loadSheet, { ssr: false });
 // reload or a look at another menu. The database checks prices and availability again.
 // While the guest changes an order they placed, its dishes are the basket instead (kept
 // with the order's link under editingKey), and the sheet sends an update.
+// Bills: the phone keeps the bill of its table (partyKey, 18 hours), so its next orders go on
+// the same bill; a friend's invite (?party=) puts this phone on the friend's bill instead.
 
 type Recent = { token: string; number: number; outlet: string; at: number };
 type Order = {
@@ -27,6 +29,13 @@ type Order = {
   stopEditing: () => void;
   /** Set when a change was left open but the order can no longer be changed (say, accepted since). */
   closedChange: { token: string; number: number } | null;
+  /** The bill this phone's orders go on at this table, if it has one. */
+  party: StoredParty | null;
+  /** Whose bill, when the phone joined a friend's by an invite. */
+  invite: PartyInvite | null;
+  keepParty: (token: string) => void;
+  /** Order on a bill of one's own instead of the friend's. */
+  leaveParty: () => void;
 };
 const OrderContext = createContext<Order | null>(null);
 
@@ -62,6 +71,8 @@ export function OrderProvider({ menu, children }: { menu: GuestMenu; children: R
   const [loaded, setLoaded] = useState(false);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [closedChange, setClosedChange] = useState<Order["closedChange"]>(null);
+  const [party, setParty] = useState<StoredParty | null>(null);
+  const [invite, setInvite] = useState<PartyInvite | null>(null);
 
   useEffect(() => {
     if (!enabled) return;
@@ -93,6 +104,39 @@ export function OrderProvider({ menu, children }: { menu: GuestMenu; children: R
     setLoaded(true);
   }, [enabled, outlet, basketKey, menu.slug]);
 
+  // The bill for this table: from a friend's invite in the address, or kept from earlier orders.
+  useEffect(() => {
+    if (!enabled || demo || !table) { setParty(null); setInvite(null); return; }
+    const key = partyKey(outlet, table);
+    const url = new URL(window.location.href);
+    const invited = url.searchParams.get("party");
+    let found = cleanParty(readJson(store("local"), key));
+    if (invited) {
+      const joined = cleanParty({ token: invited, at: Date.now(), invited: true });
+      if (joined && joined.token !== found?.token) {
+        found = joined;
+        try { store("local")?.setItem(key, JSON.stringify(joined)); } catch { /* private mode */ }
+      }
+      // Passing the address on shouldn't pass the invite on.
+      url.searchParams.delete("party");
+      window.history.replaceState(window.history.state, "", url);
+    }
+    setParty(found);
+    setInvite(null);
+    if (!found) return;
+    // Is the bill still open? A paid bill is forgotten, so the next order starts a new one and
+    // asks how many are at the table.
+    let live = true;
+    getPartyInvite(outlet, found.token).then(info => {
+      if (!live) return;
+      if (info?.open) { if (found.invited) setInvite(info); return; }
+      // Settled or unknown: the next order starts a bill of its own.
+      try { store("local")?.removeItem(key); } catch { /* private mode */ }
+      setParty(null);
+    }).catch(() => { /* offline: the order still checks the bill */ });
+    return () => { live = false; };
+  }, [enabled, demo, table, outlet]);
+
   useEffect(() => {
     if (!loaded) return;
     try {
@@ -109,7 +153,20 @@ export function OrderProvider({ menu, children }: { menu: GuestMenu; children: R
     canOrder: enabled && loaded && (demo || table !== null || editing !== null),
     change: (key, quantity) => setBasket(b => setQuantity(b, key, quantity)),
     clear: () => setBasket({}),
-    editing, closedChange,
+    editing, closedChange, party, invite,
+    keepParty: token => {
+      if (!table) return;
+      // Kept as invited only while it is still the friend's bill.
+      const next = { token, at: Date.now(), invited: party?.token === token && party.invited };
+      try { store("local")?.setItem(partyKey(outlet, table), JSON.stringify(next)); } catch { /* private mode */ }
+      setParty(next);
+      if (!next.invited) setInvite(null);
+    },
+    leaveParty: () => {
+      if (table) try { store("local")?.removeItem(partyKey(outlet, table)); } catch { /* private mode */ }
+      setParty(null);
+      setInvite(null);
+    },
     stopEditing: () => {
       try { store("session")?.removeItem(editingKey(outlet)); } catch { /* private mode */ }
       setEditing(null);
@@ -170,6 +227,10 @@ export function OrderHint() {
   useEffect(() => setReady(true), []);
   if (ready && order.closedChange) return <p className="order-hint order-hint-paused" role="status">
     <strong>Order {order.closedChange.number} can't be changed any more.</strong> The restaurant has accepted it or it was cancelled. Please ask the staff. <a href={`/order/${order.closedChange.token}/`}>See your order</a>
+  </p>;
+  if (ready && order.invite && order.canOrder) return <p className="order-hint order-hint-party" role="status">
+    <span><strong>You're ordering on {order.invite.host ? `${order.invite.host}'s` : "your friend's"} bill</strong>{order.invite.table_label && ` at ${order.invite.table_label}`}. Your orders are added to it, and one of you pays at the counter.</span>
+    <button type="button" className="order-link" onClick={order.leaveParty}>Use my own bill</button>
   </p>;
   if (!ready || !order.enabled || order.canOrder || order.demo) return null;
   return <p className="order-hint">To order, scan the QR code on your table.</p>;

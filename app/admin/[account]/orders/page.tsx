@@ -21,6 +21,7 @@ type Order = {
   cancelled_by: "guest" | "restaurant" | null; guest_changed_at: string | null; status: OrderStatus;
   subtotal: number; discount_label: string; discount_amount: number; discount_note: string; guest_phone: string | null;
   discount_status: "none" | "pending" | "applied" | "removed"; total: number; created_at: string; order_items: Item[];
+  party: { guest_count: number | null } | null;
 };
 
 // What staff can do next with an order in each state.
@@ -40,7 +41,7 @@ export default async function OrdersPage({ params }: { params: Params }) {
   // The last 18 hours cover a day's service, including one that runs past midnight.
   const since = new Date(Date.now() - 18 * 3600_000).toISOString();
   const [ordersResult, codesResult] = await Promise.all([
-    db.from("orders").select("id, outlet_id, qr_link_id, table_moved_from, number, reference, table_label, guest_name, note, status, cancelled_by, guest_changed_at, total, subtotal, discount_label, discount_amount, discount_status, discount_note, guest_phone, created_at, order_items(position, name, option_label, quantity, unit_price)")
+    db.from("orders").select("id, outlet_id, qr_link_id, table_moved_from, number, reference, table_label, guest_name, note, status, cancelled_by, guest_changed_at, total, subtotal, discount_label, discount_amount, discount_status, discount_note, guest_phone, created_at, order_items(position, name, option_label, quantity, unit_price), party:table_parties(guest_count)")
       .eq("account_id", account.id).gte("created_at", since).order("created_at", { ascending: true }).limit(300),
     db.from("qr_links").select("id, outlet_id, label, is_table").eq("account_id", account.id).eq("is_active", true),
   ]);
@@ -99,12 +100,14 @@ function OrderCard({ order, accountId, venue, currency, tables }: { order: Order
   const at = time(order.created_at);
   const byGuest = order.status === "cancelled" && order.cancelled_by === "guest";
   const items = [...order.order_items].sort((a, b) => a.position - b.position);
+  // How many are at the table on this order's bill, so the kitchen sends enough plates and cutlery.
+  const guests = order.party?.guest_count ?? null;
   return <article className={`admin-order is-${order.status}`} aria-labelledby={`order-${order.id}`}>
     <header className="admin-order-head">
       <h4 id={`order-${order.id}`}>#{order.number} · {order.table_label || "No table"}</h4>
       <span className={"admin-order-age" + ((order.status === "new" || order.status === "accepted") && minutes > 10 ? " is-late" : "")}>{at}{order.status === "new" || order.status === "accepted" ? ` · ${minutes} min` : ""}</span>
     </header>
-    <p className="admin-muted admin-order-meta">{[venue, order.guest_name, order.reference && `Ref ${order.reference}`].filter(Boolean).join(" · ")}</p>
+    <p className="admin-muted admin-order-meta">{[venue, order.guest_name, guests && `${guests} ${guests === 1 ? "guest" : "guests"}`, order.reference && `Ref ${order.reference}`].filter(Boolean).join(" · ")}</p>
     {order.status !== "new" && order.status !== "accepted" && <Pill tone={order.status === "served" ? "live" : "off"}>{byGuest ? "Cancelled by guest" : ORDER_STATUS[order.status].staff}</Pill>}
     {order.guest_changed_at && order.status !== "cancelled" && <p className="admin-order-changed">Changed by guest at {time(order.guest_changed_at)}</p>}
     {order.table_moved_from && <p className="admin-muted" style={{ margin: "0 0 4px" }}>Moved from {order.table_moved_from}</p>}

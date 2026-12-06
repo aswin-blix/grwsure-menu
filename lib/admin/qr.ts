@@ -8,10 +8,14 @@ import type { sessionClient } from "../supabase/session";
 
 type Db = Awaited<ReturnType<typeof sessionClient>>;
 
-/** Adds a QR short code, retrying in the rare case a random code is already taken. */
-export async function insertQr(db: Db, accountId: string, outletId: string, menuId: string | null, label: string, isTable = true) {
+/**
+ * Adds a QR short code, retrying in the rare case a random code is already taken. A code is on
+ * a table unless said otherwise; seats are optional.
+ */
+export async function insertQr(db: Db, accountId: string, outletId: string, menuId: string | null, label: string,
+  { isTable = true, seats = null }: { isTable?: boolean; seats?: number | null } = {}) {
   for (let tries = 0; tries < 5; tries++) {
-    const { error } = await db.from("qr_links").insert({ account_id: accountId, outlet_id: outletId, menu_id: menuId, code: randomCode(), label, is_table: isTable });
+    const { error } = await db.from("qr_links").insert({ account_id: accountId, outlet_id: outletId, menu_id: menuId, code: randomCode(), label, is_table: isTable, seats });
     if (!error) return;
     if (error.code !== "23505") check({ error });
   }

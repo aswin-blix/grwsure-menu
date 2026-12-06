@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {GUEST_SEGMENTS, MAX_TABLE_CODES, byLabel, csvCell, tableLabels, inSegment, segmentFrom, fitWithin, formatOptions, formatPricing, isValidSlug, monthStart, moveId, parseBulkDishes, parseMoney, parseOptions, parsePricing, parseTime, randomCode, slugify, strongEnough, temporaryPassword, toCsv} from "../lib/admin-fields.mjs";
+import {GUEST_SEGMENTS, MAX_TABLE_CODES, billName, byLabel, seatsLine, csvCell, tableLabels, inSegment, segmentFrom, fitWithin, formatOptions, formatPricing, isValidSlug, monthStart, moveId, parseBulkDishes, parseMoney, parseOptions, parsePricing, parseTime, randomCode, slugify, strongEnough, temporaryPassword, toCsv} from "../lib/admin-fields.mjs";
 
 test("slugify makes a safe web address from a name", () => {
   assert.equal(slugify("Kaveri Kitchen, Adyar"), "kaveri-kitchen-adyar");
@@ -190,4 +190,20 @@ test("table codes: a run of names, skipping ones the venue has, within limits", 
 
 test("labels sort as people expect", () => {
   assert.deepEqual(["Table 10", "Table 2", "table 1", "Bar"].sort(byLabel), ["Bar", "table 1", "Table 2", "Table 10"]);
+});
+
+test("a table's guests against its seats", () => {
+  assert.deepEqual(seatsLine(5, 4), {text: "5 guests · 4 seats", over: true});
+  assert.deepEqual(seatsLine(4, 4), {text: "4 guests · 4 seats", over: false});
+  assert.deepEqual(seatsLine(1, 1), {text: "1 guest · 1 seat", over: false});
+  assert.deepEqual(seatsLine(null, 4), {text: "4 seats", over: false});
+  assert.deepEqual(seatsLine(3, null), {text: "3 guests", over: false});
+  assert.deepEqual(seatsLine(0, undefined), {text: "", over: false}, "nothing known");
+  assert.deepEqual(seatsLine(2.5, -1), {text: "", over: false}, "nonsense ignored");
+});
+
+test("a bill is named after the first guest who gave a name", () => {
+  assert.equal(billName(["", "Anil Kumar", "Meena"], 4), "Anil's bill");
+  assert.equal(billName(["  ", null], 12), "Bill #12", "no name: the number of its first order");
+  assert.equal(billName(undefined, 3), "Bill #3");
 });
