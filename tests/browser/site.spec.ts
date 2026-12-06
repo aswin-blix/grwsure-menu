@@ -102,6 +102,19 @@ for(const path of ["/demo/","/menus/christmas/","/menus/indian-special/","/menus
  }
 }
 
+// The sticky bars are see-through white and rely on their blur to hide the text scrolling
+// under them. Writing both backdrop-filter and -webkit-backdrop-filter in the source made
+// the production CSS minifier keep only the prefixed one, which Chrome ignores. Run this
+// against `next start`: the dev server does not minify, so it cannot catch that.
+test("sticky bars blur what scrolls under them",async({page})=>{
+ for(const [path,selectors] of [["/",[".top"]],["/demo/",[".guest-top",".menu-bar"]],["/menus/christmas/",[".event-topbar",".event-categories"]]] as const){
+  await page.goto(path);
+  for(const selector of selectors){
+   expect(await page.locator(selector).first().evaluate(e=>getComputedStyle(e).backdropFilter),path+" "+selector).toBe("blur(12px)");
+  }
+ }
+});
+
 test("the hero QR code scans to the demo menu, in 3D and without it",async({page,browser})=>{
  // Reduced motion: the 3D scene is never loaded and the plain code is shown.
  const calm=await browser.newPage({reducedMotion:"reduce",viewport:{width:1280,height:800}});
