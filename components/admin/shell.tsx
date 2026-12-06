@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import { signOut } from "../../lib/admin/session-actions";
+import { OrderAlerts, OrderAlertsPrompt } from "./order-alerts";
 
 export function Brand() {
   return <Link className="admin-brand" href="/admin/">GRWSURE<span>Admin</span></Link>;
@@ -15,14 +16,17 @@ export function AdminFrame({ children }: { children: ReactNode }) {
   return <Suspense fallback={<p className="admin-loading" role="status">Loading…</p>}>{children}</Suspense>;
 }
 
-/** Signed-in pages outside one restaurant (staff customer list, plans): a top bar and one column. */
+/**
+ * Signed-in pages outside one restaurant (staff customer list, plans): a top bar and one
+ * column, with alerts for new orders in any restaurant the user manages.
+ */
 export function AdminShell({ children }: { children: ReactNode }) {
-  return <>
+  return <OrderAlerts>
     <header className="admin-bar">
       <div className="admin-bar-inner"><Brand /><SignOut /></div>
     </header>
-    <main className="admin-main admin-narrow" id="main"><AdminFrame>{children}</AdminFrame></main>
-  </>;
+    <main className="admin-main admin-narrow" id="main"><OrderAlertsPrompt /><AdminFrame>{children}</AdminFrame></main>
+  </OrderAlerts>;
 }
 
 export function Pill({ tone, children }: { tone?: "live" | "warn" | "off"; children: ReactNode }) {

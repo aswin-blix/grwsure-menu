@@ -50,6 +50,9 @@ async function AccountFrame({ params, children }: { params: Params; children: Re
       {children}
     </main>
   </div>;
-  // Alerts for new orders on every page, where the account takes orders.
-  return ordering ? <OrderAlerts accountId={account.id} initialCount={fresh?.count ?? 0}>{page}</OrderAlerts> : page;
+  // Alerts for new orders on every page: this restaurant's, and any other the user manages.
+  // Skipped only for an owner of this one restaurant whose plan has no ordering.
+  return ordering || user.accounts.length > 1
+    ? <OrderAlerts accountId={account.id} initialCount={fresh?.count ?? 0}>{page}</OrderAlerts>
+    : page;
 }

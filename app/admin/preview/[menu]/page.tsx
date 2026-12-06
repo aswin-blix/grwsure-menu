@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import EventMenu from "../../../../components/guest/event-menu";
 import StandardMenu from "../../../../components/guest/standard-menu";
+import { OrderAlerts } from "../../../../components/admin/order-alerts";
 import { isUuid, requireAccount, requireUser } from "../../../../lib/admin/auth";
 import { snapshotToGuestMenu } from "../../../../lib/guest-menu.mjs";
 import { photoBase } from "../../../../lib/supabase/server";
@@ -47,11 +48,12 @@ async function Preview({ params }: { params: Params }) {
   });
   // Links on a preview would lead to the live pages; keep the visitor in the preview.
   guestMenu.links = { home: null, menus: null, presentation: null };
-  return <>
+  // New-order alerts reach this page too.
+  return <OrderAlerts>
     <div className="admin-preview-bar" role="note">
       <span><strong>Preview.</strong> Guests see this after you publish. Feedback is switched off here.</span>
       <Link href={`/admin/${menu.account_id}/menus/${menu.id}/`}>Back to editing</Link>
     </div>
     {guestMenu.kind === "event" ? <EventMenu menu={guestMenu} /> : <StandardMenu menu={guestMenu} />}
-  </>;
+  </OrderAlerts>;
 }

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
-export type WaitingOrder = { id: string; number: number; table: string; items: string; at: string };
+export type WaitingOrder = { id: string; account: string; restaurant: string; number: number; table: string; items: string; at: string };
 type Permission = "unsupported" | "default" | "granted" | "denied";
 type Live = { count: number; permission: Permission; enable: () => void };
 
@@ -14,25 +14,28 @@ export const useLiveOrders = () => useContext(LiveOrders);
 const VISIBLE_SECONDS = 10;
 const HIDDEN_SECONDS = 20;
 
+const SEEN_KEY = "grwsure-seen-orders";
+const ordersPath = (account: string) => `/admin/${account}/orders/`;
+
 /**
- * New-order alerts on every page of one restaurant's admin, while it is open in a tab:
- * checks for waiting orders every few seconds, keeps the count beside Orders and in the tab
- * title current, and when an order arrives plays a chime, shows a banner and (once allowed)
- * a system notification. Orders already seen in this tab are remembered across reloads, so
- * nothing is announced twice. Browsers only allow sound after the screen has been touched.
+ * New-order alerts on every signed-in admin page, while it is open in a tab. Every few
+ * seconds it fetches the waiting orders of all restaurants the user manages (staff: every
+ * customer). When one arrives it plays a chime, shows a banner and (once allowed) a system
+ * notification. Inside one restaurant (`accountId`) it also keeps that restaurant's count
+ * beside Orders and in the tab title current, and names the restaurant only for orders
+ * from another one. Orders already seen in this tab are remembered across reloads and
+ * pages, so nothing is announced twice. Browsers only allow sound after a tap.
  */
-export function OrderAlerts({ accountId, initialCount, children }: { accountId: string; initialCount: number; children: ReactNode }) {
+export function OrderAlerts({ accountId, initialCount = 0, children }: { accountId?: string; initialCount?: number; children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
-  const ordersPath = `/admin/${accountId}/orders/`;
-  const onOrders = pathname.startsWith(ordersPath);
   const [count, setCount] = useState(initialCount);
   const [banner, setBanner] = useState<WaitingOrder[]>([]);
   const [permission, setPermission] = useState<Permission>("unsupported");
   const seen = useRef<Set<string> | null>(null);
   const audio = useRef<AudioContext | null>(null);
-  const latest = useRef({ onOrders, router });
-  latest.current = { onOrders, router };
+  const latest = useRef({ pathname, router });
+  latest.current = { pathname, router };
 
   // The server's count wins whenever the layout renders again (an action, the Orders screen refreshing).
   useEffect(() => setCount(initialCount), [initialCount]);
@@ -50,19 +53,22 @@ export function OrderAlerts({ accountId, initialCount, children }: { accountId: 
   }, []);
 
   useEffect(() => {
-    const key = `grwsure-seen-orders:${accountId}`;
+    const key = SEEN_KEY;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
 
     async function check() {
       let orders: WaitingOrder[];
       try {
-        const response = await fetch(`/admin/${accountId}/orders/feed/`, { cache: "no-store", headers: { accept: "application/json" } });
+        const response = await fetch("/admin/new-orders/", { cache: "no-store", headers: { accept: "application/json" } });
         if (!response.ok || !response.headers.get("content-type")?.includes("json")) return;
         orders = (await response.json()).orders;
       } catch { return; }
       if (stopped || !Array.isArray(orders)) return;
-      setCount(orders.length);
+      if (accountId) setCount(orders.filter(o => o.account === accountId).length);
+      // Orders accepted or cancelled since leave the banner.
+      const waiting = new Set(orders.map(o => o.id));
+      setBanner(shown => shown.every(o => waiting.has(o.id)) ? shown : shown.filter(o => waiting.has(o.id)));
       if (!seen.current) {
         const stored = readSeen(key);
         // First check in this tab: what is already waiting is not news.
@@ -74,9 +80,10 @@ export function OrderAlerts({ accountId, initialCount, children }: { accountId: 
       for (const o of fresh) seen.current.add(o.id);
       writeSeen(key, seen.current);
       chime(audio.current);
-      setBanner(shown => [...shown.filter(o => orders.some(w => w.id === o.id)), ...fresh]);
-      void notify(fresh, orders.length, accountId);
-      if (latest.current.onOrders) latest.current.router.refresh();
+      setBanner(shown => [...shown.filter(o => waiting.has(o.id)), ...fresh]);
+      void notify(fresh, orders.length);
+      // Already on the Orders screen of one of them: show the new cards at once.
+      if (fresh.some(o => latest.current.pathname.startsWith(ordersPath(o.account)))) latest.current.router.refresh();
     }
 
     function schedule() {
@@ -91,19 +98,18 @@ export function OrderAlerts({ accountId, initialCount, children }: { accountId: 
   }, [accountId]);
 
   // The title carries the count, so it shows on a background tab. Pages set their own title
-  // after moving, so set it again then.
+  // after moving, so set it again then. Outside one restaurant it counts the waiting orders
+  // the banner has announced.
+  const titleCount = accountId ? count : banner.length;
   useEffect(() => {
     const apply = () => {
       const base = document.title.replace(/^\(\d+\) /, "");
-      document.title = count > 0 ? `(${count}) ${base}` : base;
+      document.title = titleCount > 0 ? `(${titleCount}) ${base}` : base;
     };
     apply();
     const again = setTimeout(apply, 300);
     return () => clearTimeout(again);
-  }, [count, pathname]);
-
-  // Orders accepted elsewhere leave the banner.
-  useEffect(() => { if (count === 0) setBanner([]); }, [count]);
+  }, [titleCount, pathname]);
 
   const enable = useCallback(async () => {
     if (!("Notification" in window)) return;
@@ -114,17 +120,19 @@ export function OrderAlerts({ accountId, initialCount, children }: { accountId: 
   }, []);
 
   const top = banner.at(-1);
+  const topOrders = top ? ordersPath(top.account) : "";
   return <LiveOrders.Provider value={{ count, permission, enable }}>
     {children}
     {top && <div className="admin-alert" role="alert">
       <span className="admin-alert-dot" aria-hidden="true" />
       <div className="admin-alert-text">
+        {top.account !== accountId && top.restaurant && <b className="admin-alert-place">{top.restaurant}</b>}
         <strong>New order #{top.number}{top.table ? ` · ${top.table}` : ""}</strong>
         <span>{top.items}</span>
         {banner.length > 1 && <small>+{banner.length - 1} more new</small>}
       </div>
       <div className="admin-alert-actions">
-        {!onOrders && <Link className="admin-button small" href={ordersPath} onClick={() => setBanner([])}>Open orders</Link>}
+        {!pathname.startsWith(topOrders) && <Link className="admin-button small" href={topOrders} onClick={() => setBanner([])}>Open orders</Link>}
         <button type="button" className="admin-alert-close" aria-label="Dismiss" onClick={() => setBanner([])}>×</button>
       </div>
     </div>}
@@ -173,19 +181,19 @@ function chime(ctx: AudioContext | null) {
 }
 
 /** A system notification when the admin isn't in front; the banner covers the rest. */
-async function notify(fresh: WaitingOrder[], waiting: number, accountId: string) {
+async function notify(fresh: WaitingOrder[], waiting: number) {
   if (!("Notification" in window) || Notification.permission !== "granted") return;
   if (document.visibilityState === "visible" && document.hasFocus()) return;
   const o = fresh.at(-1)!;
-  const title = fresh.length > 1 ? `${fresh.length} new orders` : `New order #${o.number}${o.table ? ` · ${o.table}` : ""}`;
+  const title = fresh.length > 1 ? `${fresh.length} new orders` : `New order #${o.number}${o.table ? ` · ${o.table}` : ""}${o.restaurant ? ` · ${o.restaurant}` : ""}`;
   const options: NotificationOptions = {
     body: fresh.length > 1 ? `${waiting} waiting. Latest: ${o.items}` : o.items,
-    tag: `grwsure-order-${o.id}`, icon: "/icon.png", data: { url: `/admin/${accountId}/orders/` },
+    tag: `grwsure-order-${o.id}`, icon: "/icon.png", data: { url: ordersPath(o.account) },
   };
   try {
     const worker = await navigator.serviceWorker?.getRegistration("/admin/");
     if (worker) { await worker.showNotification(title, options); return; }
     const shown = new Notification(title, options);
-    shown.onclick = () => { window.focus(); location.assign(`/admin/${accountId}/orders/`); shown.close(); };
+    shown.onclick = () => { window.focus(); location.assign(ordersPath(o.account)); shown.close(); };
   } catch { /* the banner and chime still announce it */ }
 }

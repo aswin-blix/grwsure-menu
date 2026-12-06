@@ -473,8 +473,8 @@ try {
   sql(`update public.qr_links set label = 'Table 7' where account_id = '${accountId}'`);
   sql(`delete from public.sold_out where account_id = '${accountId}'`);
   // The owner waits on another admin page; its first check finds nothing new to announce.
-  assert.equal((await context.request.get("/admin/not-an-account/orders/feed/")).status(), 404);
-  const firstCheck = page.waitForResponse(r => r.url().endsWith(`/admin/${accountId}/orders/feed/`));
+  assert.equal((await fetch(`${base}/admin/new-orders/`, { redirect: "manual" })).status, 307, "signed-out order checks go to sign-in");
+  const firstCheck = page.waitForResponse(r => r.url().endsWith("/admin/new-orders/"));
   await page.goto(`/admin/${accountId}/qr/`);
   assert.deepEqual(await (await firstCheck).json(), { orders: [] });
   await expect(page.locator(".admin-alert")).toHaveCount(0);
@@ -541,7 +541,7 @@ try {
   await expect(alert).toHaveCount(0);
   // Reloading does not announce the same order again.
   await page.reload();
-  await page.waitForResponse(r => r.url().endsWith(`/admin/${accountId}/orders/feed/`));
+  await page.waitForResponse(r => r.url().endsWith("/admin/new-orders/"));
   await expect(alert).toHaveCount(0);
   await expect(page.locator(".admin-tabbar").getByRole("link", { name: /Orders/ })).toContainText("1 new");
   // The offer of system notifications stays away once declined.
@@ -552,6 +552,24 @@ try {
   await page.reload();
   await expect(page.locator(".admin-order").first()).toBeVisible();
   await expect(offer).toHaveCount(0);
+  // Alerts reach the pages outside one restaurant too: staff on the customer list hear of a
+  // new order and see which restaurant it is for.
+  await page.goto("/admin/");
+  await page.waitForResponse(r => r.url().endsWith("/admin/new-orders/"));
+  await expect(alert).toHaveCount(0);
+  const outletId = sql(`select id from public.outlets where account_id = '${accountId}' and deleted_at is null order by name limit 1`);
+  const secondId = sql(`with o as (insert into public.orders (account_id, outlet_id, number, table_label, total, client_hash) values ('${accountId}', '${outletId}', 2, 'Table 9', 180, 'admin-flow-second-order') returning id) select id from o`);
+  sql(`insert into public.order_items (order_id, position, account_id, name, unit_price, quantity) values ('${secondId}', 1, '${accountId}', 'Filter Coffee', 60, 3)`);
+  await expect(alert).toContainText("New order #2 · Table 9", { timeout: 20_000 });
+  await expect(alert).toContainText(sql(`select name from public.accounts where id = '${accountId}'`));
+  await expect(alert).toContainText("3× Filter Coffee");
+  await expect(page).toHaveTitle(/^\(1\) /);
+  await fits("New-order alert on the customer list");
+  await page.screenshot({ path: "test-results/admin-order-alert-customers.png" });
+  await alert.getByRole("link", { name: "Open orders" }).click();
+  await expect(page).toHaveURL(new RegExp(`/admin/${accountId}/orders/$`));
+  await expect(page.locator(".admin-order").filter({ hasText: "#2 · Table 9" })).toBeVisible();
+  sql(`delete from public.orders where id = '${secondId}'`);
 
   // The owner's Orders screen shows it; accepting and serving update the guest's page.
   await page.goto(`/admin/${accountId}/orders/`);
