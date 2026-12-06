@@ -40,7 +40,8 @@ function addMenu({slug, kind, theme, title, subtitle, intro, settings, categorie
       lines.push(`insert into public.dishes (id, account_id, category_id, name, detail, price, veg, image_path, image_alt, is_special, sort_order) values (${q(dish.id)}, ${q(account)}, ${q(categoryId)}, ${q(dish.name)}, ${q(dish.detail ?? "")}, ${num(dish.price)}, ${bool(dish.veg)}, ${dish.image ? q(dish.image) : "null"}, ${q(dish.imageAlt ?? "")}, ${bool(!!dish.isSpecial)}, ${dishIndex + 1});`);
     });
   });
-  lines.push(`insert into public.qr_links (id, account_id, outlet_id, menu_id, code, label) values (${q(stableId("qr:" + slug))}, ${q(account)}, ${q(outlet)}, ${q(menu)}, ${q(qrCode)}, ${q(qrLabel)});`);
+  // Menu links for the homepage and posters, not tables: kept off the Tables board.
+  lines.push(`insert into public.qr_links (id, account_id, outlet_id, menu_id, code, label, is_table) values (${q(stableId("qr:" + slug))}, ${q(account)}, ${q(outlet)}, ${q(menu)}, ${q(qrCode)}, ${q(qrLabel)}, false);`);
 }
 
 // Everyday menu: categories in first-seen order, specials flagged, combo offer by dish id.
