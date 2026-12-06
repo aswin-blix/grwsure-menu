@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {ORDER_STATUS, ORDER_STEPS, basketCount, basketFromOrder, cleanEditing, editingKey, basketLines, basketTotal, cleanBasket, isFinished, orderableVariants, setQuantity, toOrderItems, variantKey} from "../lib/order.mjs";
+import {ORDER_STATUS, ORDER_STEPS, basketCount, basketFromOrder, cleanEditing, discountAmount, editingKey, offerTerms, previewDiscount, basketLines, basketTotal, cleanBasket, isFinished, orderableVariants, setQuantity, toOrderItems, variantKey} from "../lib/order.mjs";
 
 const dosa = {id: "d1", name: "Dosa", price: 80, options: []};
 const biryani = {id: "d2", name: "Biryani", price: null, options: [{label: "Half", price: 180}, {label: "Full", price: 320}]};
@@ -85,4 +85,38 @@ test("the order being changed is read back from the tab only when it is sound", 
   assert.equal(cleanEditing(null), null);
   assert.equal(cleanEditing({...good, missing: "x"}).missing, 0);
   assert.equal(editingKey("kaveri-kitchen"), "grwsure-editing:kaveri-kitchen");
+});
+
+// The same cases as tests/db/discounts.test.sql, so the sheet's preview matches what is charged.
+const welcome = {name: "Welcome offer", value_type: "percent", value: 10, max_discount: 50, min_order: 100};
+const diwali = {name: "Diwali special", code: "DIWALI20", value_type: "percent", value: 20, max_discount: 100, min_order: 0, needs_phone: false};
+const flat = {name: "Flat 30", code: "FLAT30", value_type: "amount", value: 30, max_discount: null, min_order: 0, needs_phone: false};
+const oneper = {name: "One each", code: "ONEPER", value_type: "amount", value: 10, max_discount: null, min_order: 0, needs_phone: true};
+
+test("discount amounts: percent to the paisa, capped, never above the order", () => {
+  assert.equal(discountAmount(welcome, 160), 16);
+  assert.equal(discountAmount(welcome, 640), 50, "capped");
+  assert.equal(discountAmount(diwali, 640), 100);
+  assert.equal(discountAmount(flat, 20), 20, "a fixed amount never exceeds the order");
+  assert.equal(discountAmount({value_type: "percent", value: 12.5, max_discount: null}, 99.99), 12.5, "12.5% of 99.99 rounds to 12.50");
+  assert.equal(discountAmount({value_type: "percent", value: 15, max_discount: null}, 33.33), 5, "15% of 33.33 = 4.9995 rounds to 5.00");
+  assert.equal(discountAmount(null, 100), 0);
+});
+
+test("the preview gives one discount: the larger, the coupon on a tie, with the rules for numbers and minimums", () => {
+  assert.deepEqual(previewDiscount({welcome, coupon: null, hasPhone: true, subtotal: 160}), {label: "Welcome offer", amount: 16, pending: true});
+  assert.equal(previewDiscount({welcome, coupon: null, hasPhone: false, subtotal: 160}), null, "the welcome offer needs a number");
+  assert.equal(previewDiscount({welcome, coupon: null, hasPhone: true, subtotal: 40}), null, "and its minimum order");
+  assert.deepEqual(previewDiscount({welcome, coupon: diwali, hasPhone: true, subtotal: 640}), {label: "Diwali special (DIWALI20)", amount: 100, pending: false});
+  assert.deepEqual(previewDiscount({welcome, coupon: flat, hasPhone: true, subtotal: 160}), {label: "Flat 30 (FLAT30)", amount: 30, pending: false});
+  assert.deepEqual(previewDiscount({welcome, coupon: oneper, hasPhone: true, subtotal: 160}), {label: "Welcome offer", amount: 16, pending: true}, "welcome 16 beats coupon 10");
+  assert.equal(previewDiscount({welcome: null, coupon: oneper, hasPhone: false, subtotal: 40}), null, "a coupon for numbers needs one");
+  assert.deepEqual(previewDiscount({welcome: null, coupon: oneper, hasPhone: true, subtotal: 40}), {label: "One each (ONEPER)", amount: 10, pending: true});
+  assert.deepEqual(previewDiscount({welcome: {...welcome, value_type: "amount", value: 30, max_discount: null}, coupon: flat, hasPhone: true, subtotal: 160}).label, "Flat 30 (FLAT30)", "a tie goes to the coupon");
+});
+
+test("offers read plainly", () => {
+  const money = n => `₹${n}`;
+  assert.equal(offerTerms(welcome, money), "10% off (up to ₹50) on orders of ₹100 or more");
+  assert.equal(offerTerms(flat, money), "₹30 off");
 });

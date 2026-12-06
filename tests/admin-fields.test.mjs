@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {csvCell, fitWithin, formatOptions, formatPricing, isValidSlug, monthStart, moveId, parseBulkDishes, parseMoney, parseOptions, parsePricing, parseTime, randomCode, slugify, strongEnough, temporaryPassword, toCsv} from "../lib/admin-fields.mjs";
+import {GUEST_SEGMENTS, csvCell, inSegment, segmentFrom, fitWithin, formatOptions, formatPricing, isValidSlug, monthStart, moveId, parseBulkDishes, parseMoney, parseOptions, parsePricing, parseTime, randomCode, slugify, strongEnough, temporaryPassword, toCsv} from "../lib/admin-fields.mjs";
 
 test("slugify makes a safe web address from a name", () => {
   assert.equal(slugify("Kaveri Kitchen, Adyar"), "kaveri-kitchen-adyar");
@@ -155,4 +155,24 @@ test("temporary passwords are readable, follow the password rule and differ ever
   const fill = bytes => { calls++; return bytes.fill(calls < 3 ? 23 : 0).map((_, i) => calls < 3 ? 23 : i * 7); };
   assert.equal(strongEnough(temporaryPassword(fill)), true);
   assert.deepEqual(["short1", "longenoughpassword", "1234567890", "abcdefghi1", null].map(strongEnough), [false, false, false, true, false]);
+});
+
+test("guest groups for marketing: only guests who may be contacted, by orders and dates", () => {
+  const now = Date.parse("2026-12-06T12:00:00Z");
+  const ago = days => new Date(now - days * 86_400_000).toISOString();
+  const guest = {unsubscribed_at: null, consented_at: ago(90), orders: 3, last_order_at: ago(40)};
+  assert.equal(inSegment(guest, "all", now), true);
+  assert.equal(inSegment(guest, "regulars", now), true);
+  assert.equal(inSegment({...guest, orders: 2}, "regulars", now), false);
+  assert.equal(inSegment(guest, "lapsed", now), true, "last order 40 days ago");
+  assert.equal(inSegment({...guest, last_order_at: ago(5)}, "lapsed", now), false);
+  assert.equal(inSegment({...guest, orders: 0, last_order_at: null}, "lapsed", now), false, "never ordered is not lapsed");
+  assert.equal(inSegment(guest, "new", now), false);
+  assert.equal(inSegment({...guest, consented_at: ago(3)}, "new", now), true);
+  assert.equal(inSegment({...guest, unsubscribed_at: ago(1)}, "regulars", now), false, "opted out: in no group");
+  assert.equal(inSegment({...guest, unsubscribed_at: ago(1)}, "all", now), true, "but still listed under Everyone");
+  assert.equal(segmentFrom("regulars"), "regulars");
+  assert.equal(segmentFrom("toString"), "all", "only known groups");
+  assert.equal(segmentFrom(undefined), "all");
+  assert.deepEqual(Object.keys(GUEST_SEGMENTS), ["all", "regulars", "lapsed", "new"]);
 });

@@ -8,7 +8,9 @@ import {eventMenus} from "../lib/event-menus.mjs";
 
 test("prices use the menu currency without trailing zeros",()=>{
  assert.equal(formatPrice(280,"INR"),"₹280");
- assert.equal(formatPrice(12.5,"INR"),"₹12.5");
+ assert.equal(formatPrice(12.5,"INR"),"₹12.50", "paise always show two digits");
+ assert.equal(formatPrice(37.5,"INR"),"₹37.50");
+ assert.match(formatPrice(6.25,"BHD"),/^BHD\s?6\.250$/, "a three-decimal currency keeps three");
  assert.match(formatPrice(6,"BHD"),/^BHD\s?6$/);
  assert.equal(formatPrice(null,"INR"),"");
  assert.equal(formatPrice("abc","INR"),"");
@@ -24,6 +26,7 @@ test("Indian mobile numbers are stored in international format; bad input is rej
 test("consent wording names the restaurant and mentions removal",()=>{
  assert.match(consentText("Test Bistro"),/^I agree that Test Bistro may contact me/);
  assert.match(consentText("X"),/removed at any time/);
+ assert.match(consentText("X"),/keep a record of my orders here/, "guests are told their orders are kept for offers");
 });
 
 const dish=(id,price)=>({id,name:id,detail:"",price,veg:true,image:"",imageAlt:"",isSpecial:false,soldOut:false,rating:null});

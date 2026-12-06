@@ -7,6 +7,13 @@ import { cancelMyOrder, getOrderStatus, type OrderView } from "../../lib/order-a
 import { ORDER_STATUS, ORDER_STEPS, basketFromOrder, editingKey, isFinished } from "../../lib/order.mjs";
 
 const CHECK_EVERY = 8000;
+/** What a discount's state means to the guest. */
+const DISCOUNT_STATUS = {
+  none: () => "",
+  pending: (hint: string) => `Staff confirm your number${hint ? ` (${hint})` : ""} when you pay`,
+  applied: () => "Applied",
+  removed: () => "Not applied by the restaurant",
+} as const;
 const time = (value: string) => new Intl.DateTimeFormat("en-IN", { timeStyle: "short" }).format(new Date(value));
 
 /**
@@ -158,8 +165,16 @@ export default function OrderStatusView({ token, initial }: { token: string; ini
           <span>{item.quantity} × {item.name}{item.option && ` (${item.option})`}</span>
           <span>{price(item.price * item.quantity)}</span>
         </li>)}
+        {order.discount_status !== "none" && <>
+          <li className="order-items-sub"><span>Subtotal</span><span>{price(order.subtotal)}</span></li>
+          <li className={"order-items-discount" + (order.discount_status === "removed" ? " is-removed" : "")}>
+            <span>{order.discount_label}<small>{DISCOUNT_STATUS[order.discount_status](order.phone_hint)}</small></span>
+            <span>− {price(order.discount_amount)}</span>
+          </li>
+        </>}
         <li><strong>Total</strong><strong>{price(order.total)}</strong></li>
       </ul>
+      {order.discount_note && <p className="order-meta">{order.discount_note}</p>}
       {order.note && <p className="order-meta">Note for the kitchen: {order.note}</p>}
       {order.guest_changed_at && <p className="order-meta">You changed this order at {time(order.guest_changed_at)}.</p>}
       <GuestActions token={token} order={order} onChange={setOrder} />

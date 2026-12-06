@@ -18,7 +18,7 @@ export type AdminUser = {
 
 export type AdminPlan = {
   id: string; code: string; name: string;
-  allows_feedback: boolean; allows_guest_list: boolean; allows_monthly_report: boolean; allows_ordering: boolean;
+  allows_feedback: boolean; allows_guest_list: boolean; allows_monthly_report: boolean; allows_ordering: boolean; allows_discounts: boolean;
 };
 
 export type AdminAccount = {
@@ -90,7 +90,7 @@ async function loadAccount(accountId: string) {
   if (!isUuid(accountId)) return { ...session, account: null };
   // Row-level security returns the account only to its members and to staff.
   const { data, error } = await session.db.from("accounts")
-    .select("id, name, kind, status, paid_until, billing_note, plans(id, code, name, allows_feedback, allows_guest_list, allows_monthly_report, allows_ordering), outlets(id, slug, name, tagline, google_review_url, is_demo, currency, timezone, logo_path, price_note, ordering_paused, deleted_at)")
+    .select("id, name, kind, status, paid_until, billing_note, plans(id, code, name, allows_feedback, allows_guest_list, allows_monthly_report, allows_ordering, allows_discounts), outlets(id, slug, name, tagline, google_review_url, is_demo, currency, timezone, logo_path, price_note, ordering_paused, deleted_at)")
     .eq("id", accountId).is("deleted_at", null).maybeSingle();
   if (error) throw new Error(`Could not load the restaurant: ${error.message}`);
   if (!data) return { ...session, account: null };
@@ -141,10 +141,11 @@ export async function authoriseStaff() {
 }
 
 /** Whether the account's plan includes a feature. Staff always see the data. */
-export function planAllows(account: AdminAccount, feature: "feedback" | "guest_list" | "monthly_report" | "ordering") {
+export function planAllows(account: AdminAccount, feature: "feedback" | "guest_list" | "monthly_report" | "ordering" | "discounts") {
   if (account.status === "suspended" || account.status === "cancelled" || !account.plan) return false;
   return feature === "feedback" ? account.plan.allows_feedback
     : feature === "guest_list" ? account.plan.allows_guest_list
     : feature === "ordering" ? account.plan.allows_ordering
+    : feature === "discounts" ? account.plan.allows_discounts
     : account.plan.allows_monthly_report;
 }

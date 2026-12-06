@@ -17,3 +17,7 @@ export function parseBulkDishes(raw: unknown): { groups: { category: string | nu
 export function parseTime(raw: unknown): string | null | undefined;
 export function strongEnough(password: unknown): boolean;
 export function temporaryPassword(fill?: (bytes: Uint8Array) => Uint8Array): string;
+export type GuestSegment = "all" | "regulars" | "lapsed" | "new";
+export const GUEST_SEGMENTS: Record<GuestSegment, {label:string;hint:string}>;
+export function inSegment(guest:{unsubscribed_at:string|null;consented_at:string;orders:number;last_order_at:string|null}, segment:GuestSegment, now?:number):boolean;
+export function segmentFrom(value:unknown):GuestSegment;

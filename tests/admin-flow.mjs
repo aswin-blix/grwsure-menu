@@ -801,6 +801,123 @@ try {
   assert.equal(sql(`select status from public.orders where id = '${third[0]}'`), "cancelled");
   sql(`delete from public.orders where id = '${third[0]}'`);
 
+  // ---- Offers: a welcome offer for a mobile number, staff confirm it; a coupon code ---------
+  await page.goto(`/admin/${accountId}/offers/`);
+  await expect(page.getByRole("heading", { name: "Offers" })).toBeVisible();
+  const welcomeForm = page.locator("form").filter({ has: page.getByRole("button", { name: "Start welcome offer" }) });
+  await welcomeForm.getByLabel(/^Discount/).fill("10");
+  await welcomeForm.getByLabel(/^Maximum discount/).fill("50");
+  await welcomeForm.getByLabel(/^Minimum order/).fill("100");
+  await welcomeForm.getByRole("button", { name: "Start welcome offer" }).click();
+  await expect(page.getByText("Welcome offer saved.")).toBeVisible();
+  const couponForm = page.locator("form").filter({ has: page.getByRole("button", { name: "Add coupon" }) });
+  await couponForm.getByLabel(/^Code/).fill("fest25");
+  await couponForm.getByLabel(/^Name/).fill("Festival week");
+  await couponForm.getByLabel(/^Discount/).fill("25");
+  await couponForm.getByLabel(/^Last day/).fill("2026-12-04");
+  await couponForm.getByLabel(/^First day/).fill("2026-12-10");
+  await couponForm.getByRole("button", { name: "Add coupon" }).click();
+  await expect(couponForm.locator(".admin-message.is-error")).toContainText("on or after the first day");
+  await couponForm.getByLabel(/^First day/).fill("");
+  await couponForm.getByLabel(/^Last day/).fill("");
+  await couponForm.getByRole("button", { name: "Add coupon" }).click();
+  await expect(page.getByText("Coupon FEST25 added.")).toBeVisible();
+  await expect(page.locator(".admin-offer").filter({ hasText: "FEST25" })).toContainText("25% off");
+  await couponForm.getByLabel(/^Code/).fill("FEST25");
+  await couponForm.getByLabel(/^Name/).fill("Again");
+  await couponForm.getByLabel(/^Discount/).fill("5");
+  await couponForm.getByRole("button", { name: "Add coupon" }).click();
+  await expect(couponForm.locator(".admin-message.is-error")).toContainText("already in use");
+  await fits("Offers");
+  await page.screenshot({ path: "test-results/admin-offers-phone.png", fullPage: true });
+
+  // Another guest, on their own phone.
+  const offerGuest = await browser.newContext({ viewport: { width: 390, height: 844 }, baseURL: base });
+  // The guest sees the offer, gives a number (and separately joins the offers list).
+  guestPage = await offerGuest.newPage(); await guestPage.goto(`/${SLUG}/menu/?t=${code}`);
+  const offerVeg = guestPage.locator(".restaurant-dish").filter({ hasText: "Veg Biryani" });
+  await offerVeg.getByRole("button", { name: "Add Veg Biryani" }).click();
+  await offerVeg.getByRole("button", { name: "One more Veg Biryani" }).click();
+  await guestPage.locator(".order-bar").click();
+  const offerSheet = guestPage.getByRole("dialog", { name: "Your order" });
+  await expect(offerSheet.locator(".order-offer-banner")).toContainText("Welcome offer: 10% off (up to ₹50) on orders of ₹100 or more");
+  await expect(offerSheet.getByRole("button", { name: /Place order · ₹300/ })).toBeVisible();
+  await offerSheet.getByLabel(/^Mobile number/).fill("91234 56780");
+  await expect(offerSheet.locator(".order-discount")).toContainText("− ₹30");
+  await expect(offerSheet.locator(".order-discount")).toContainText("Staff confirm your number when you pay");
+  await offerSheet.getByRole("checkbox").check();
+  await fits("Order sheet with an offer");
+  await guestPage.screenshot({ path: "test-results/guest-order-offer.png", fullPage: true });
+  await offerSheet.getByRole("button", { name: /Place order · ₹270/ }).click();
+  await expect(guestPage).toHaveURL(/\/order\/[0-9a-f-]{36}\/$/);
+  await expect(guestPage.locator(".order-items-discount")).toContainText("Welcome offer");
+  await expect(guestPage.locator(".order-items-discount")).toContainText("Staff confirm your number (•••• 6780) when you pay");
+  await expect(guestPage.locator(".order-items")).toContainText("₹270");
+  const welcomeOrder = sql(`select id || '|' || number || '|' || subtotal || '|' || total || '|' || discount_status from public.orders where account_id = '${accountId}' and guest_phone = '+919123456780'`).split("|");
+  assert.deepEqual(welcomeOrder.slice(2), ["300.00", "270.00", "pending"]);
+  assert.equal(sql(`select count(*) from public.guest_contacts where account_id = '${accountId}' and phone = '+919123456780' and first_order_id = '${welcomeOrder[0]}'`), "1", "joined the offers list from the order");
+  // Staff check the number when the guest pays.
+  await page.goto(`/admin/${accountId}/orders/`);
+  const offerCard = page.locator(".admin-order").filter({ hasText: `#${welcomeOrder[1]} · Table 7` });
+  await expect(offerCard.locator(".admin-order-discount")).toContainText("Welcome offer −₹30 · check the number: +91 91234 56780");
+  await expect(offerCard).toContainText("₹270");
+  await offerCard.getByRole("button", { name: "Number checked" }).click();
+  await expect(offerCard.locator(".admin-order-discount")).toContainText("confirmed");
+  await expect(guestPage.locator(".order-items-discount")).toContainText("Applied", { timeout: 15_000 });
+  await offerCard.getByRole("button", { name: "Remove discount" }).click();
+  await expect(offerCard).toContainText("₹300");
+  assert.equal(sql(`select total || '|' || discount_status from public.orders where id = '${welcomeOrder[0]}'`), "300.00|removed");
+  await offerCard.getByRole("button", { name: "Apply again" }).click();
+  await expect(offerCard.locator(".admin-order-discount")).toContainText("confirmed");
+  await guestPage.close();
+  // The same number again: no second welcome offer, and the order says why. A coupon instead.
+  guestPage = await offerGuest.newPage(); await guestPage.goto(`/${SLUG}/menu/?t=${code}`);
+  await guestPage.locator(".restaurant-dish").filter({ hasText: "Veg Biryani" }).getByRole("button", { name: "Add Veg Biryani" }).click();
+  await guestPage.locator(".order-bar").click();
+  const couponSheet = guestPage.getByRole("dialog", { name: "Your order" });
+  await couponSheet.getByRole("button", { name: "Have a coupon code?" }).click();
+  await couponSheet.getByLabel(/^Coupon code/).fill("nope");
+  await couponSheet.getByRole("button", { name: "Apply" }).click();
+  await expect(couponSheet.getByRole("alert")).toContainText("This coupon code isn't valid.");
+  await couponSheet.getByLabel(/^Coupon code/).fill("fest25");
+  await couponSheet.getByRole("button", { name: "Apply" }).click();
+  await expect(couponSheet.locator(".order-coupon-applied")).toContainText("FEST25 · Festival week: 25% off");
+  await expect(couponSheet.locator(".order-discount")).toContainText("− ₹37.50");
+  await couponSheet.getByLabel(/^Mobile number/).fill("9123456780");
+  await expect(couponSheet.locator(".order-discount")).toContainText("Festival week (FEST25)", { useInnerText: true });
+  await couponSheet.getByRole("button", { name: /Place order · ₹112.50/ }).click();
+  await expect(guestPage.locator(".order-items-discount")).toContainText("Festival week (FEST25)");
+  await expect(guestPage.locator(".order-items-discount")).toContainText("Applied");
+  assert.equal(sql(`select total || '|' || discount_status || '|' || coupon_code from public.orders where account_id = '${accountId}' and coupon_code = 'FEST25'`), "112.50|applied|FEST25");
+  await guestPage.close();
+  // Marketing: the guest list shows what each guest has ordered, by group, and exports it.
+  await page.goto(`/admin/${accountId}/guests/`);
+  const listed = page.locator(".admin-card").filter({ hasText: "+919123456780" });
+  await expect(listed.locator(".admin-guest-stats")).toContainText("2 orders");
+  await expect(listed.locator(".admin-guest-stats")).toContainText("₹382.50 spent");
+  await expect(listed.locator(".admin-guest-stats")).toContainText("favourite: Veg Biryani");
+  await expect(listed).toContainText("Joined from an order");
+  await page.getByRole("link", { name: "Regulars" }).click();
+  await expect(page).toHaveURL(/\?show=regulars$/);
+  await expect(page.getByText("No guests in this group yet.")).toBeVisible();
+  await page.getByRole("link", { name: "New this month" }).click();
+  await expect(listed).toBeVisible();
+  const groupCsv = await page.request.get(`/admin/${accountId}/guests/export/?show=new`);
+  const groupText = await groupCsv.text();
+  assert.match(groupText, /Orders,Spent,Last order,Favourite dish,Joined from/);
+  assert.match(groupText, /'\+919123456780,Yes,2,382\.50,\d{4}-\d{2}-\d{2},Veg Biryani,Order/);
+  assert.match(groupCsv.headers()["content-disposition"], /filename="guests-new-this-month-/);
+  await fits("Guest list with orders");
+  await page.screenshot({ path: "test-results/admin-guests-phone.png", fullPage: true });
+  // How each offer did.
+  await page.goto(`/admin/${accountId}/offers/`);
+  await expect(page.locator(".admin-offer-result").first()).toContainText("Used 1 time · ₹30 discount · ₹270 in orders");
+  await expect(page.locator(".admin-offer").filter({ hasText: "FEST25" })).toContainText("Used 1 time · ₹37.50 discount · ₹112.50 in orders");
+  await offerGuest.close();
+  sql(`delete from public.orders where account_id = '${accountId}' and guest_phone_hash is not null`);
+  sql(`delete from public.guest_contacts where account_id = '${accountId}' and phone = '+919123456780'`);
+  await page.goto(`/admin/${accountId}/orders/`);
+
   // Pausing stops new orders and tells guests why; they can still read the menu and
   // follow their earlier order.
   page.once("dialog", d => d.accept());

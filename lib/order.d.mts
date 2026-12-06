@@ -20,3 +20,9 @@ export type Editing = {token:string;number:number;menu:string;basket:Basket;name
 export function editingKey(outlet:string):string;
 export function basketFromOrder(items:{dish_id:string|null;option:string;quantity:number}[]|null|undefined):{basket:Basket;missing:number};
 export function cleanEditing(value:unknown):Editing|null;
+export type OfferTerms = {value_type:"percent"|"amount";value:number;max_discount:number|null;min_order:number};
+export type WelcomeOffer = OfferTerms & {name:string};
+export type CouponOffer = OfferTerms & {name:string;code:string;needs_phone:boolean};
+export function discountAmount(terms:{value_type:string;value:number;max_discount?:number|null}|null|undefined, subtotal:number):number;
+export function previewDiscount(input:{welcome:WelcomeOffer|null;coupon:CouponOffer|null;hasPhone:boolean;subtotal:number}):{label:string;amount:number;pending:boolean}|null;
+export function offerTerms(terms:OfferTerms, money:(amount:number)=>string):string;

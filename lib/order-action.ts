@@ -1,14 +1,18 @@
 "use server";
 import { after } from "next/server";
 import { clientHash } from "./client-hash";
+import { consentText, normalisePhone } from "./guest-menu.mjs";
 import { notifyOrder } from "./push";
-import { MAX_LINES, MAX_QUANTITY, type OrderStatus } from "./order.mjs";
+import { MAX_LINES, MAX_QUANTITY, type CouponOffer, type OrderStatus, type WelcomeOffer } from "./order.mjs";
 import { publicClient, serviceClient } from "./supabase/server";
 
 export type OrderInput = {
   outlet: string; menu: string; table: string | null;
   items: { dish_id: string; option: string | null; quantity: number }[];
   name: string; note: string;
+  /** Optional: a mobile number (for a welcome offer or a coupon that needs one), a coupon code,
+   * and separately whether the guest agrees to the restaurant's offers list. */
+  phone?: string; coupon?: string; offers?: boolean;
 };
 export type OrderResult =
   | { ok: true; demo: true }
@@ -19,6 +23,9 @@ export type OrderView = {
   number: number; reference: string; status: OrderStatus; table_label: string; guest_name: string; note: string; total: number; currency: string;
   created_at: string; updated_at: string; outlet_name: string; outlet_slug: string; menu_slug: string | null;
   cancelled_by: "guest" | "restaurant" | null; guest_changed_at: string | null;
+  subtotal: number; discount_label: string; discount_amount: number; discount_note: string; phone_hint: string;
+  /** pending: staff confirm the number at the counter; removed: staff took it off. */
+  discount_status: "none" | "pending" | "applied" | "removed";
   /** While the restaurant hasn't accepted it: the guest may still cancel, and change it if ordering is open. */
   can_cancel: boolean; can_change: boolean;
   items: { dish_id: string | null; name: string; option: string; price: number; quantity: number }[];
@@ -27,7 +34,11 @@ export type GuestChangeResult = { ok: true; order: OrderView } | { ok: false; er
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 // place_order, guest_change_order and guest_cancel_order raise these with wording written for guests.
-const GUEST_MESSAGES = new Set(["GR001", "GR002", "GR003", "42501", "54000", "22023"]);
+const GUEST_MESSAGES = new Set(["GR001", "GR002", "GR003", "GR004", "42501", "54000", "22023"]);
+const COUPON = /^[A-Z0-9]{3,20}$/;
+
+/** What the order sheet offers: the welcome offer, whether coupons exist, and the offers list. */
+export type OrderOffers = { welcome: WelcomeOffer | null; coupons: boolean; guestList: boolean; consent: string };
 
 /** The basket, name and note as the guest sent them, checked; or the reason they can't be sent. */
 type Cleaned = { ok: true; clean: { dish_id: string; option: string | null; quantity: number }[]; name: string; note: string } | { ok: false; error: string };
@@ -56,9 +67,14 @@ export async function placeOrder(input: OrderInput): Promise<OrderResult> {
   const checked = cleanOrder(input);
   if (!checked.ok) return { ok: false, error: checked.error };
   const { clean, name, note } = checked;
+  const rawPhone = String(input?.phone ?? "").trim();
+  const phone = rawPhone ? normalisePhone(rawPhone) : null;
+  if (rawPhone && !phone) return { ok: false, error: "Please enter a valid mobile number, for example 98765 43210." };
+  const coupon = String(input?.coupon ?? "").trim().toUpperCase();
+  if (coupon && !COUPON.test(coupon)) return { ok: false, error: "This coupon code isn't valid." };
 
   const db = serviceClient();
-  const outlet = await db.from("outlets").select("slug, is_demo").eq("slug", String(input?.outlet ?? "")).is("deleted_at", null).maybeSingle();
+  const outlet = await db.from("outlets").select("slug, name, is_demo").eq("slug", String(input?.outlet ?? "")).is("deleted_at", null).maybeSingle();
   if (outlet.error) return { ok: false, error: "Something went wrong. Please try again." };
   if (!outlet.data) return { ok: false, error: "We couldn't find this restaurant." };
   // The demo restaurant shows the journey but never stores an order.
@@ -75,6 +91,10 @@ export async function placeOrder(input: OrderInput): Promise<OrderResult> {
     p_guest_name: name,
     p_note: note,
     p_client_hash: await clientHash(),
+    p_phone: phone ?? undefined,
+    p_coupon: coupon || undefined,
+    // The wording is built here, never taken from the browser, and stored with the contact.
+    p_offers_consent: phone && input?.offers === true ? consentText(outlet.data.name) : undefined,
   });
   if (error) {
     if (GUEST_MESSAGES.has(error.code)) return { ok: false, error: error.message };
@@ -85,6 +105,27 @@ export async function placeOrder(input: OrderInput): Promise<OrderResult> {
   // Notify the restaurant's devices once the guest has their answer, so ordering isn't slowed.
   after(() => notifyOrder(placed.order_id, "new"));
   return { ok: true, demo: false, token: placed.status_token, number: placed.number };
+}
+
+/** For the order sheet: the restaurant's offers right now, or null when it has none. */
+export async function getOrderOffers(outletSlug: string): Promise<OrderOffers | null> {
+  const db = serviceClient();
+  const outlet = await db.from("outlets").select("slug, name").eq("slug", String(outletSlug ?? "")).is("deleted_at", null).maybeSingle();
+  if (outlet.error || !outlet.data) return null;
+  const { data, error } = await db.rpc("order_offers", { p_outlet_slug: outlet.data.slug });
+  if (error || !data) return null;
+  const offers = data as { welcome: WelcomeOffer | null; coupons: boolean; guest_list: boolean };
+  if (!offers.welcome && !offers.coupons) return null;
+  return { welcome: offers.welcome, coupons: offers.coupons, guestList: offers.guest_list, consent: consentText(outlet.data.name) };
+}
+
+/** A coupon's terms for the sheet's preview, or why it can't be used. */
+export async function checkCoupon(outletSlug: string, code: string): Promise<{ ok: true; coupon: CouponOffer } | { ok: false; error: string }> {
+  const clean = String(code ?? "").trim().toUpperCase();
+  if (!COUPON.test(clean)) return { ok: false, error: "Please check the code: 3 to 20 letters and digits." };
+  const { data, error } = await serviceClient().rpc("check_coupon", { p_outlet_slug: String(outletSlug ?? ""), p_code: clean });
+  if (error) return { ok: false, error: error.code === "GR004" ? error.message : "We couldn't check the code. Please try again." };
+  return { ok: true, coupon: data as CouponOffer };
 }
 
 /** The guest's view of an order by its private link, or null. Used by the status page. */

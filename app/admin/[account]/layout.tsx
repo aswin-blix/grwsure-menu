@@ -28,6 +28,7 @@ async function AccountFrame({ params, children }: { params: Params; children: Re
     { path: "qr/", label: "QR codes", icon: "qr" },
     ...(planAllows(account, "feedback") || user.isStaff ? [{ path: "feedback/", label: "Feedback", icon: "feedback" as const }] : []),
     ...(planAllows(account, "guest_list") || user.isStaff ? [{ path: "guests/", label: "Guest list", icon: "guests" as const }] : []),
+    ...(ordering ? [{ path: "offers/", label: "Offers", icon: "offers" as const }] : []),
     ...(planAllows(account, "monthly_report") || user.isStaff ? [{ path: "report/", label: "Report", icon: "report" as const }] : []),
     { path: "settings/", label: "Settings", icon: "settings" },
     ...(user.isStaff ? [{ path: "team/", label: "Team", icon: "team" as const }] : []),

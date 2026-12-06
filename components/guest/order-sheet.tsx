@@ -2,9 +2,9 @@
 import { domMax, LazyMotion, m, MotionConfig, useDragControls } from "motion/react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { formatPrice } from "../../lib/guest-menu.mjs";
-import { basketLines, basketTotal, toOrderItems } from "../../lib/order.mjs";
-import { changeMyOrder, placeOrder } from "../../lib/order-action";
+import { formatPrice, normalisePhone } from "../../lib/guest-menu.mjs";
+import { basketLines, basketTotal, offerTerms, previewDiscount, toOrderItems, type CouponOffer } from "../../lib/order.mjs";
+import { changeMyOrder, checkCoupon, getOrderOffers, placeOrder, type OrderOffers } from "../../lib/order-action";
 import { rememberOrder, Stepper, useOrder } from "./order";
 
 /**
@@ -25,6 +25,21 @@ export default function OrderSheet({ open, onClose }: { open: boolean; onClose: 
   const [error, setError] = useState("");
   const [demoDone, setDemoDone] = useState(false);
   const [pending, startTransition] = useTransition();
+  // Offers: loaded when the sheet first mounts (after the first Add), so the menu stays light.
+  const [offers, setOffers] = useState<OrderOffers | null>(null);
+  const [phone, setPhone] = useState("");
+  const [joinList, setJoinList] = useState(false);
+  const [couponOpen, setCouponOpen] = useState(false);
+  const [code, setCode] = useState("");
+  const [coupon, setCoupon] = useState<CouponOffer | null>(null);
+  const [couponError, setCouponError] = useState("");
+  const [checking, startChecking] = useTransition();
+  useEffect(() => {
+    if (editing) return;
+    let live = true;
+    getOrderOffers(order.outlet).then(found => { if (live) setOffers(found); }).catch(() => { /* offers are optional */ });
+    return () => { live = false; };
+  }, [editing, order.outlet]);
 
   useEffect(() => {
     const element = dialog.current;
@@ -34,7 +49,11 @@ export default function OrderSheet({ open, onClose }: { open: boolean; onClose: 
   }, [open]);
 
   const lines = basketLines(order.basket, order.dishes);
-  const total = basketTotal(lines);
+  const subtotal = basketTotal(lines);
+  const hasPhone = normalisePhone(phone) !== null;
+  const discount = editing ? null : previewDiscount({ welcome: offers?.welcome ?? null, coupon, hasPhone, subtotal });
+  const total = subtotal - (discount?.amount ?? 0);
+  const askPhone = Boolean(offers?.welcome || coupon?.needs_phone);
   // Dishes of the placed order that can't be sent again: deleted, sold out or off the menu.
   const leftOut = editing ? editing.missing + Object.keys(order.basket).length - lines.length : 0;
   const price = (amount: number) => formatPrice(amount, order.currency);
@@ -71,10 +90,13 @@ export default function OrderSheet({ open, onClose }: { open: boolean; onClose: 
         return;
       }
       try {
-        const result = await placeOrder({ outlet: order.outlet, menu: order.menu, table: order.table, items: toOrderItems(lines), name, note });
+        const result = await placeOrder({
+          outlet: order.outlet, menu: order.menu, table: order.table, items: toOrderItems(lines), name, note,
+          phone: phone.trim(), coupon: coupon?.code ?? "", offers: hasPhone && joinList,
+        });
         if (!result.ok) { setError(result.error); return; }
         order.clear();
-        setNote("");
+        setNote(""); setPhone(""); setJoinList(false); setCoupon(null); setCode(""); setCouponOpen(false);
         if (result.demo) { setDemoDone(true); return; }
         rememberOrder({ token: result.token, number: result.number, outlet: order.outlet, at: Date.now() });
         dialog.current?.close();
@@ -83,6 +105,17 @@ export default function OrderSheet({ open, onClose }: { open: boolean; onClose: 
       } catch {
         setError("We couldn't send your order. Please check your connection and try again.");
       }
+    });
+  }
+
+  function applyCoupon() {
+    setCouponError("");
+    startChecking(async () => {
+      try {
+        const result = await checkCoupon(order.outlet, code);
+        if (result.ok) { setCoupon(result.coupon); setCouponOpen(false); }
+        else setCouponError(result.error);
+      } catch { setCouponError("We couldn't check the code. Please check your connection."); }
     });
   }
 
@@ -118,6 +151,35 @@ export default function OrderSheet({ open, onClose }: { open: boolean; onClose: 
               </li>;
             })}
           </ul>}
+          {offers && <div className="order-offers">
+            {offers.welcome && <p className="order-offer-banner"><strong>{offers.welcome.name}:</strong> {offerTerms(offers.welcome, price)} on your first order here. Add your mobile number below; staff confirm it when you pay.</p>}
+            {offers.coupons && (coupon
+              ? <p className="order-coupon-applied"><span><strong>{coupon.code}</strong> · {coupon.name}: {offerTerms(coupon, price)}{coupon.needs_phone && ", with your mobile number"}</span>
+                  <button type="button" className="order-link" onClick={() => setCoupon(null)}>Remove</button></p>
+              : couponOpen
+                ? <div className="order-coupon">
+                    <label className="feedback-field">Coupon code
+                      <span className="order-coupon-row">
+                        <input value={code} onChange={e => setCode(e.target.value.toUpperCase())} maxLength={20} autoCapitalize="characters" autoComplete="off" spellCheck={false}
+                          onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); applyCoupon(); } }} />
+                        <button type="button" className="order-outline" onClick={applyCoupon} disabled={checking || code.trim().length < 3}>{checking ? "…" : "Apply"}</button>
+                      </span>
+                    </label>
+                    {couponError && <p className="feedback-error" role="alert">{couponError}</p>}
+                  </div>
+                : <button type="button" className="order-link" onClick={() => setCouponOpen(true)}>Have a coupon code?</button>)}
+            {askPhone && <label className="feedback-field">Mobile number <span>Optional{offers.welcome ? ", for the offer" : ""}. Staff confirm it at the counter.</span>
+              <input value={phone} onChange={e => setPhone(e.target.value)} inputMode="tel" autoComplete="tel" placeholder="98765 43210" maxLength={20} />
+            </label>}
+            {askPhone && hasPhone && offers.guestList && <label className="feedback-consent">
+              <input type="checkbox" checked={joinList} onChange={e => setJoinList(e.target.checked)} /> <span>{offers.consent} <em>(Optional. You get the discount either way.)</em></span>
+            </label>}
+          </div>}
+          {discount && <>
+            <p className="order-subtotal"><span>Subtotal</span><span>{price(subtotal)}</span></p>
+            <p className="order-discount"><span>{discount.label}{discount.pending && <small>Staff confirm your number when you pay</small>}</span><strong>− {price(discount.amount)}</strong></p>
+          </>}
+          {editing && <p className="order-pay-note">Any discount on this order is worked out again for the new dishes.</p>}
           <p className="order-total"><span>Total</span><strong>{price(total)}</strong></p>
           <label className="feedback-field">Your name <span>Optional, so the staff can call you</span>
             <input value={name} onChange={e => setName(e.target.value)} maxLength={60} autoComplete="given-name" />

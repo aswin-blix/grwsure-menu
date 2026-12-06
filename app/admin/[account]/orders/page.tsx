@@ -5,6 +5,7 @@ import { OrderBoard } from "../../../../components/admin/order-board";
 import { OrdersLive } from "../../../../components/admin/orders-live";
 import { Notice, Pill } from "../../../../components/admin/shell";
 import { planAllows, requireAccount } from "../../../../lib/admin/auth";
+import { setOrderDiscount } from "../../../../lib/admin/offer-actions";
 import { setOrderStatus, setOrderingPaused } from "../../../../lib/admin/order-actions";
 import { formatPrice } from "../../../../lib/guest-menu.mjs";
 import { ORDER_STATUS, type OrderStatus } from "../../../../lib/order.mjs";
@@ -15,7 +16,9 @@ type Params = Promise<{ account: string }>;
 type Item = { position: number; name: string; option_label: string; quantity: number; unit_price: number };
 type Order = {
   id: string; outlet_id: string; number: number; reference: string; table_label: string; guest_name: string; note: string;
-  cancelled_by: "guest" | "restaurant" | null; guest_changed_at: string | null; status: OrderStatus; total: number; created_at: string; order_items: Item[];
+  cancelled_by: "guest" | "restaurant" | null; guest_changed_at: string | null; status: OrderStatus;
+  subtotal: number; discount_label: string; discount_amount: number; discount_note: string; guest_phone: string | null;
+  discount_status: "none" | "pending" | "applied" | "removed"; total: number; created_at: string; order_items: Item[];
 };
 
 // What staff can do next with an order in each state.
@@ -35,7 +38,7 @@ export default async function OrdersPage({ params }: { params: Params }) {
   // The last 18 hours cover a day's service, including one that runs past midnight.
   const since = new Date(Date.now() - 18 * 3600_000).toISOString();
   const [ordersResult, codesResult] = await Promise.all([
-    db.from("orders").select("id, outlet_id, number, reference, table_label, guest_name, note, status, cancelled_by, guest_changed_at, total, created_at, order_items(position, name, option_label, quantity, unit_price)")
+    db.from("orders").select("id, outlet_id, number, reference, table_label, guest_name, note, status, cancelled_by, guest_changed_at, total, subtotal, discount_label, discount_amount, discount_status, discount_note, guest_phone, created_at, order_items(position, name, option_label, quantity, unit_price)")
       .eq("account_id", account.id).gte("created_at", since).order("created_at", { ascending: true }).limit(300),
     db.from("qr_links").select("label").eq("account_id", account.id).eq("is_active", true),
   ]);
@@ -103,6 +106,8 @@ function OrderCard({ order, accountId, venue, currency }: { order: Order; accoun
       {items.map(i => <li key={i.position}><strong>{i.quantity} ×</strong> {i.name}{i.option_label && ` (${i.option_label})`}</li>)}
     </ul>
     {order.note && <p className="admin-order-note">Note: {order.note}</p>}
+    {order.discount_status !== "none" && <DiscountBox order={order} accountId={accountId} price={amount => formatPrice(Number(amount), currency)} />}
+    {order.discount_note && <p className="admin-muted" style={{ margin: "4px 0" }}>{order.discount_note}</p>}
     <div className="admin-order-foot">
       <p className="admin-order-total">{formatPrice(Number(order.total), currency)}</p>
       {NEXT[order.status].map(next => <ActionForm key={next.status} action={setOrderStatus.bind(null, accountId, order.id)} className="admin-inline"
@@ -113,4 +118,27 @@ function OrderCard({ order, accountId, venue, currency }: { order: Order; accoun
       </ActionForm>)}
     </div>
   </article>;
+}
+
+/** The order's discount: what it is, the number to check, and Apply / Remove for staff. */
+function DiscountBox({ order, accountId, price }: { order: Order; accountId: string; price: (amount: number) => string }) {
+  const phone = order.guest_phone ? order.guest_phone.replace(/^\+91(\d{5})(\d{5})$/, "+91 $1 $2") : "";
+  const state = order.discount_status;
+  const action = (discount: "applied" | "removed", label: string, tone: string) =>
+    <ActionForm action={setOrderDiscount.bind(null, accountId, order.id)} className="admin-inline">
+      <input type="hidden" name="discount" value={discount} />
+      <Submit className={`admin-button small${tone}`} pendingText="…">{label}</Submit>
+    </ActionForm>;
+  return <div className={`admin-order-discount is-${state}`}>
+    <span><strong>{order.discount_label} −{price(order.discount_amount)}</strong>
+      {state === "pending" && <> · check the number{phone && <>: <a href={`tel:${order.guest_phone}`}>{phone}</a></>}</>}
+      {state === "applied" && " · confirmed"}
+      {state === "removed" && " · removed, full price"}
+      {" "}(subtotal {price(order.subtotal)})</span>
+    {order.status !== "cancelled" && <div className="admin-actions">
+      {state === "pending" && action("applied", "Number checked", "")}
+      {state !== "removed" && action("removed", "Remove discount", " secondary")}
+      {state === "removed" && action("applied", "Apply again", " secondary")}
+    </div>}
+  </div>;
 }
