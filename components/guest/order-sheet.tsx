@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { formatPrice, normalisePhone } from "../../lib/guest-menu.mjs";
 import { basketLines, basketTotal, offerTerms, previewDiscount, toOrderItems, type CouponOffer } from "../../lib/order.mjs";
-import { changeMyOrder, checkCoupon, getOrderOffers, placeOrder, type OrderOffers } from "../../lib/order-action";
+import { changeMyOrder, checkCoupon, getOrderOffers, placeOrder, sendPhoneCode, verifyPhoneCode, type OrderOffers } from "../../lib/order-action";
 import { rememberOrder, Stepper, useOrder } from "./order";
 
 /**
@@ -28,6 +28,8 @@ export default function OrderSheet({ open, onClose }: { open: boolean; onClose: 
   // Offers: loaded when the sheet first mounts (after the first Add), so the menu stays light.
   const [offers, setOffers] = useState<OrderOffers | null>(null);
   const [phone, setPhone] = useState("");
+  // A number checked by a code sent by text: the token, and which number it is for.
+  const [checked, setChecked] = useState<{ phone: string; token: string } | null>(null);
   const [joinList, setJoinList] = useState(false);
   const [couponOpen, setCouponOpen] = useState(false);
   const [code, setCode] = useState("");
@@ -55,6 +57,7 @@ export default function OrderSheet({ open, onClose }: { open: boolean; onClose: 
   const lines = basketLines(order.basket, order.dishes);
   const subtotal = basketTotal(lines);
   const hasPhone = normalisePhone(phone) !== null;
+  const phoneChecked = checked !== null && checked.phone === normalisePhone(phone);
   const discount = editing ? null : previewDiscount({ welcome: offers?.welcome ?? null, coupon, hasPhone, subtotal });
   const total = subtotal - (discount?.amount ?? 0);
   const askPhone = Boolean(offers?.welcome || coupon?.needs_phone);
@@ -97,11 +100,12 @@ export default function OrderSheet({ open, onClose }: { open: boolean; onClose: 
         const result = await placeOrder({
           outlet: order.outlet, menu: order.menu, table: order.table, items: toOrderItems(lines), name, note,
           phone: phone.trim(), coupon: coupon?.code ?? "", offers: hasPhone && joinList,
+          phoneToken: phoneChecked ? checked!.token : null,
           party: order.party?.token ?? null, guests: askGuests ? guests : null,
         });
         if (!result.ok) { setError(result.error); return; }
         order.clear();
-        setNote(""); setPhone(""); setJoinList(false); setCoupon(null); setCode(""); setCouponOpen(false); setGuests(null); setMoreGuests(false);
+        setNote(""); setPhone(""); setChecked(null); setJoinList(false); setCoupon(null); setCode(""); setCouponOpen(false); setGuests(null); setMoreGuests(false);
         if (result.demo) { setDemoDone(true); return; }
         order.keepParty(result.party);
         rememberOrder({ token: result.token, number: result.number, outlet: order.outlet, at: Date.now() });
@@ -158,7 +162,7 @@ export default function OrderSheet({ open, onClose }: { open: boolean; onClose: 
             })}
           </ul>}
           {offers && <div className="order-offers">
-            {offers.welcome && <p className="order-offer-banner"><strong>{offers.welcome.name}:</strong> {offerTerms(offers.welcome, price)} on your first order here. Add your mobile number below; staff confirm it when you pay.</p>}
+            {offers.welcome && <p className="order-offer-banner"><strong>{offers.welcome.name}:</strong> {offerTerms(offers.welcome, price)} on your first order here. Add your mobile number below{offers.verifyByText ? " and confirm it with a code by text, or staff confirm it when you pay" : "; staff confirm it when you pay"}.</p>}
             {offers.coupons && (coupon
               ? <p className="order-coupon-applied"><span><strong>{coupon.code}</strong> · {coupon.name}: {offerTerms(coupon, price)}{coupon.needs_phone && ", with your mobile number"}</span>
                   <button type="button" className="order-link" onClick={() => setCoupon(null)}>Remove</button></p>
@@ -174,16 +178,18 @@ export default function OrderSheet({ open, onClose }: { open: boolean; onClose: 
                     {couponError && <p className="feedback-error" role="alert">{couponError}</p>}
                   </div>
                 : <button type="button" className="order-link" onClick={() => setCouponOpen(true)}>Have a coupon code?</button>)}
-            {askPhone && <label className="feedback-field">Mobile number <span>Optional{offers.welcome ? ", for the offer" : ""}. Staff confirm it at the counter; it's removed from your order after 30 days.</span>
+            {askPhone && <label className="feedback-field">Mobile number <span>Optional{offers.welcome ? ", for the offer" : ""}. {offers.verifyByText ? "Confirm it with a code by text, or staff confirm it at the counter" : "Staff confirm it at the counter"}; it's removed from your order after 30 days.</span>
               <input value={phone} onChange={e => setPhone(e.target.value)} inputMode="tel" autoComplete="tel" placeholder="98765 43210" maxLength={20} />
             </label>}
+            {askPhone && hasPhone && offers.verifyByText && <PhoneCode outlet={order.outlet} phone={phone} checked={phoneChecked}
+              onChecked={token => setChecked({ phone: normalisePhone(phone)!, token })} />}
             {askPhone && hasPhone && offers.guestList && <label className="feedback-consent">
               <input type="checkbox" checked={joinList} onChange={e => setJoinList(e.target.checked)} /> <span>{offers.consent} <em>(Optional. You get the discount either way.)</em></span>
             </label>}
           </div>}
           {discount && <>
             <p className="order-subtotal"><span>Subtotal</span><span>{price(subtotal)}</span></p>
-            <p className="order-discount"><span>{discount.label}{discount.pending && <small>Staff confirm your number when you pay</small>}</span><strong>− {price(discount.amount)}</strong></p>
+            <p className="order-discount"><span>{discount.label}{discount.pending && <small>{phoneChecked ? "Number confirmed by text" : "Staff confirm your number when you pay"}</small>}</span><strong>− {price(discount.amount)}</strong></p>
           </>}
           {editing && <p className="order-pay-note">Any discount on this order is worked out again for the new dishes.</p>}
           <p className="order-total"><span>Total</span><strong>{price(total)}</strong></p>
@@ -217,4 +223,44 @@ export default function OrderSheet({ open, onClose }: { open: boolean; onClose: 
       </m.div>
     </LazyMotion></MotionConfig>
   </dialog>;
+}
+
+/** Confirm the number with a 6-digit code by text message, so the discount needs no counter check. */
+function PhoneCode({ outlet, phone, checked, onChecked }: { outlet: string; phone: string; checked: boolean; onChecked: (token: string) => void }) {
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [code, setCode] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, start] = useTransition();
+  const number = normalisePhone(phone);
+  if (checked) return <p className="order-phone-checked" role="status">Number confirmed. Your discount applies without a check at the counter.</p>;
+  const sent = sentTo !== null && sentTo === number;
+  const send = () => start(async () => {
+    setMessage("");
+    try {
+      const result = await sendPhoneCode(outlet, phone);
+      if (!result.ok) { setMessage(result.error); return; }
+      setSentTo(number); setCode("");
+    } catch { setMessage("We couldn't send a code. Please check your connection and try again."); }
+  });
+  const confirm = () => start(async () => {
+    setMessage("");
+    try {
+      const result = await verifyPhoneCode(outlet, phone, code);
+      if (!result.ok) { setMessage(result.error); return; }
+      onChecked(result.token);
+    } catch { setMessage("We couldn't check the code. Please check your connection and try again."); }
+  });
+  return <div className="order-phone-code">
+    {!sent ? <button type="button" className="order-outline" onClick={send} disabled={busy}>{busy ? "Sending…" : "Confirm by text message"}</button> : <>
+      <label className="feedback-field">Code from the text message <span>Sent to {phone.trim()}. It expires in 10 minutes.</span>
+        <span className="order-coupon-row">
+          <input value={code} onChange={e => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" placeholder="123456" maxLength={6}
+            onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); confirm(); } }} />
+          <button type="button" className="order-outline" onClick={confirm} disabled={busy || code.length !== 6}>{busy ? "…" : "Confirm"}</button>
+        </span>
+      </label>
+      <button type="button" className="order-link" onClick={send} disabled={busy}>Send a new code</button>
+    </>}
+    {message && <p className="feedback-error" role="alert">{message}</p>}
+  </div>;
 }

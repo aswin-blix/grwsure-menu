@@ -136,7 +136,7 @@ commit;
 -- ---- Cancelled: guests see nothing, the team still sees everything -------------------
 begin;
 set local role anon;
-select t.eq((select count(*) from public.menus where account_id = 'a0000000-0000-0000-0000-00000000000a'), 1, 'guests see A''s published menu while online');
+select t.eq((select count(*) from public.guest_menus('outlet-a')), 1, 'guests see A''s published menu while online');
 select t.ok((select online and feedback from public.outlet_features('outlet-a')), 'online with feedback while active');
 commit;
 
@@ -145,12 +145,12 @@ update public.accounts set status = 'cancelled', paid_until = '2026-11-30', bill
 
 begin;
 set local role anon;
-select t.eq((select count(*) from public.menus where account_id = 'a0000000-0000-0000-0000-00000000000a'), 0, 'guests cannot read a cancelled account''s menus');
-select t.eq((select count(*) from public.menu_versions where account_id = 'a0000000-0000-0000-0000-00000000000a'), 0, 'or their published versions');
+select t.eq((select count(*) from public.guest_menus('outlet-a')), 0, 'guests cannot read a cancelled account''s menus');
+select t.ok(public.guest_menu('outlet-a', 'menu') is null, 'or their published versions');
 select t.eq((select count(*) from public.outlets where slug = 'outlet-a'), 1, 'the venue name is still readable for the "not available" page');
 select t.ok((select not online and not feedback and not guest_list from public.outlet_features('outlet-a')), 'offline, without feedback or guest list');
 select t.ok((select online from public.outlet_features('outlet-b')), 'other customers stay online');
-select t.eq((select count(*) from public.menus where account_id = 'b0000000-0000-0000-0000-00000000000b'), 0, 'B has no published menu (sanity)');
+select t.eq((select count(*) from public.guest_menus('outlet-b')), 0, 'B has no published menu (sanity)');
 commit;
 
 begin;
@@ -164,7 +164,7 @@ commit;
 update public.accounts set status = 'suspended' where id = 'a0000000-0000-0000-0000-00000000000a';
 begin;
 set local role anon;
-select t.eq((select count(*) from public.menus where account_id = 'a0000000-0000-0000-0000-00000000000a'), 1, 'suspended accounts stay online');
+select t.eq((select count(*) from public.guest_menus('outlet-a')), 1, 'suspended accounts stay online');
 select t.ok((select online and not feedback from public.outlet_features('outlet-a')), 'suspended: online, no feedback');
 commit;
 

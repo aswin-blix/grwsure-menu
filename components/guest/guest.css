@@ -361,3 +361,7 @@ dialog.order-sheet::backdrop{background:#0e183099;animation:fade-in .25s both}
 .order-invite-qr{width:200px;max-width:70%;margin:0 auto 12px}
 .order-invite-qr svg{display:block;width:100%;height:auto}
 .order-invite .order-outline{width:100%;margin-bottom:10px}
+/* Confirming the number with a code by text message (when an SMS service is set up) */
+.order-phone-code{display:grid;gap:8px;justify-items:start;margin:4px 0 10px}
+.order-phone-code .feedback-field{width:100%}
+.order-phone-checked{margin:4px 0 10px;padding:10px 12px;border-radius:10px;background:#e7f3ec;color:#14532d;font-size:14.5px;font-weight:600}

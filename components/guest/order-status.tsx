@@ -203,7 +203,7 @@ export default function OrderStatusView({ token, initial, invite }: { token: str
         {order.discount_status !== "none" && <>
           <li className="order-items-sub"><span>Subtotal</span><span>{price(order.subtotal)}</span></li>
           <li className={"order-items-discount" + (order.discount_status === "removed" ? " is-removed" : "")}>
-            <span>{order.discount_label}<small>{DISCOUNT_STATUS[order.discount_status](order.phone_hint)}</small></span>
+            <span>{order.discount_label}<small>{order.discount_status === "applied" && order.phone_verified ? "Applied: number confirmed by text" : DISCOUNT_STATUS[order.discount_status](order.phone_hint)}</small></span>
             <span>− {price(order.discount_amount)}</span>
           </li>
         </>}

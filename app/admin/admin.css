@@ -375,6 +375,15 @@
 .admin .admin-table-guests input[type=number]{width:72px;flex:none;min-height:42px;padding:6px 10px}
 .admin-table-guests .admin-message{flex-basis:100%;margin:0}
 .admin-table-all{border-top:1px solid var(--rule);padding-top:10px;margin-top:8px}
+.admin-table-tile.is-joined{grid-column:span 2}
+.admin-table-join summary{min-height:36px;display:flex;align-items:center;font-size:14px;font-weight:600;color:var(--soft);cursor:pointer}
+.admin-table-join fieldset{border:0;margin:0 0 8px;padding:0}
+.admin-table-join legend{font-size:14px;font-weight:600;padding:0;margin-bottom:6px}
+.admin-table-join-list{display:flex;flex-wrap:wrap;gap:6px}
+.admin-table-join-list label{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:4px 10px;border:1px solid var(--rule);border-radius:999px;font-size:14px;cursor:pointer}
+.admin-table-join-list input{width:18px;height:18px;margin:0;accent-color:var(--ink)}
+.admin-table-join-list label:has(input:checked){border-color:var(--ink);background:#14213d0d}
+.admin-table-join form+form{margin-top:8px}
 .admin-struck{text-decoration:line-through;color:var(--soft)}
 .admin-table-scroll{overflow-x:auto}
 .admin-table-report{width:100%;border-collapse:collapse;font-size:15px}

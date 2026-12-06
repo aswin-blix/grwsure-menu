@@ -7,7 +7,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { createECDH, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import assert from "node:assert/strict";
 import { PNG } from "pngjs";
 import jsQR from "jsqr";
@@ -92,11 +92,21 @@ const readPush = push => {
 const vapid = generateVAPIDKeys();
 
 const port = 3311;
+// Messages "sent" by the local test SMS sender; the latest one for a number.
+const smsLog = new URL("../test-results/sms.log", import.meta.url).pathname;
+rmSync(smsLog, { force: true });
+const lastSms = phone => {
+  if (!existsSync(smsLog)) return "";
+  const mine = readFileSync(smsLog, "utf8").trim().split("\n").filter(Boolean).map(line => JSON.parse(line)).filter(m => m.phone === phone);
+  return mine.at(-1)?.message ?? "";
+};
 const base = process.env.BASE_URL || `http://127.0.0.1:${port}`;
 let server;
 if (!process.env.BASE_URL) {
   server = spawn("npx", ["next", "start", "-p", String(port), "-H", "127.0.0.1"], {
-    stdio: ["ignore", "ignore", "inherit"], env: { ...process.env, VAPID_PUBLIC_KEY: vapid.publicKey, VAPID_PRIVATE_KEY: vapid.privateKey },
+    stdio: ["ignore", "ignore", "inherit"], env: { ...process.env, VAPID_PUBLIC_KEY: vapid.publicKey, VAPID_PRIVATE_KEY: vapid.privateKey,
+      // Codes by text: the local test sender writes each message to a file (lib/sms.ts).
+      SMS_PROVIDER: "file", SMS_LOG_FILE: smsLog },
   });
   for (let i = 0; ; i++) {
     try { if ((await fetch(base + "/admin/login/")).ok) break; } catch {}
@@ -386,6 +396,15 @@ try {
   await page.getByLabel("Daily until").fill(at(hourNow + 3));
   await page.getByRole("button", { name: "Save details" }).click();
   await expect(page.locator("details:has(> summary:has-text('Menu details')) .admin-message")).toContainText("Saved");
+  // Saved hours are a draft like any change: guests still see the menu until Publish.
+  guestPage = await guest(`/${SLUG}/`);
+  await expect(guestPage.getByRole("link", { name: /Menu/ })).toBeVisible();
+  await guestPage.close();
+  await expect(page.getByText("Guests don't see your latest changes yet.")).toBeVisible();
+  await page.getByRole("button", { name: "Publish" }).click();
+  // Wait for this publish itself (an earlier "Published" message may still be on the page).
+  await expect(page.getByText("Guests see this menu as it is now.")).toBeVisible();
+  assert.equal(sql(`select shown_from::text from public.guest_menus('${SLUG}')`), `${at(hourNow + 2)}:00`);
   guestPage = await guest(`/${SLUG}/`);
   await expect(guestPage.getByText("The menu will be available here soon.")).toBeVisible();
   await guestPage.goto(`/${SLUG}/menu/`);
@@ -398,6 +417,9 @@ try {
   await page.getByLabel("Daily from").fill("");
   await page.getByRole("button", { name: "Save details" }).click();
   await expect(page.locator("details:has(> summary:has-text('Menu details')) .admin-message")).toContainText("Saved");
+  await expect(page.getByText("Guests don't see your latest changes yet.")).toBeVisible();
+  await page.getByRole("button", { name: "Publish" }).click();
+  await expect(page.getByText("Guests see this menu as it is now.")).toBeVisible();
   guestPage = await guest(`/${SLUG}/`);
   await expect(guestPage.getByRole("link", { name: /Menu/ })).toBeVisible();
   await guestPage.close();
@@ -870,6 +892,35 @@ try {
   await offerCard.getByRole("button", { name: "Apply again" }).click();
   await expect(offerCard.locator(".admin-order-discount")).toContainText("confirmed");
   await guestPage.close();
+  // Another guest confirms their number with a code by text: the discount applies at once.
+  const textGuest = await browser.newContext({ viewport: { width: 390, height: 844 }, baseURL: base });
+  const textPage = await textGuest.newPage();
+  await textPage.goto(`/${SLUG}/menu/?t=${code}`);
+  await textPage.locator(".restaurant-dish").filter({ hasText: "Veg Biryani" }).getByRole("button", { name: "Add Veg Biryani" }).click();
+  await textPage.locator(".order-bar").click();
+  const textSheet = textPage.getByRole("dialog", { name: "Your order" });
+  await textSheet.getByLabel(/^Mobile number/).fill("91234 56781");
+  await textSheet.getByRole("button", { name: "Confirm by text message" }).click();
+  await expect(textSheet.getByLabel(/^Code from the text message/)).toBeVisible();
+  const sms = await expect.poll(() => lastSms("+919123456781")).toMatch(/^\d{6} is your code to confirm your number at /).then(() => lastSms("+919123456781"));
+  const smsCode = sms.slice(0, 6);
+  await textSheet.getByLabel(/^Code from the text message/).fill(smsCode === "000000" ? "111111" : "000000");
+  await textSheet.getByRole("button", { name: "Confirm", exact: true }).click();
+  await expect(textSheet.getByRole("alert")).toContainText("That code isn't right.");
+  await textSheet.getByLabel(/^Code from the text message/).fill(smsCode);
+  await textSheet.getByRole("button", { name: "Confirm", exact: true }).click();
+  await expect(textSheet.locator(".order-phone-checked")).toContainText("Number confirmed.");
+  await expect(textSheet.locator(".order-discount")).toContainText("Number confirmed by text");
+  await textPage.screenshot({ path: "test-results/guest-phone-code.png" });
+  await textSheet.getByRole("button", { name: /Place order/ }).click();
+  await expect(textPage.locator(".order-items-discount")).toContainText("Applied: number confirmed by text");
+  const textOrder = sql(`select id || '|' || number || '|' || discount_status || '|' || (phone_verified_at is not null) from public.orders where account_id = '${accountId}' and guest_phone = '+919123456781'`).split("|");
+  assert.deepEqual(textOrder.slice(2), ["applied", "true"]);
+  await textGuest.close();
+  await page.goto(`/admin/${accountId}/orders/`);
+  await expect(page.locator(".admin-order").filter({ hasText: `#${textOrder[1]} · Table 7` }).locator(".admin-order-discount")).toContainText("number confirmed by text");
+  await expect(page.locator(".admin-order").filter({ hasText: `#${textOrder[1]} · Table 7` }).getByRole("button", { name: "Number checked" })).toHaveCount(0);
+
   // The same number again: no second welcome offer, and the order says why. A coupon instead.
   guestPage = await offerGuest.newPage(); await guestPage.goto(`/${SLUG}/menu/?t=${code}`);
   await guestPage.locator(".restaurant-dish").filter({ hasText: "Veg Biryani" }).getByRole("button", { name: "Add Veg Biryani" }).click();
@@ -911,12 +962,20 @@ try {
   await page.screenshot({ path: "test-results/admin-guests-phone.png", fullPage: true });
   // How each offer did.
   await page.goto(`/admin/${accountId}/offers/`);
-  await expect(page.locator(".admin-offer-result").first()).toContainText("Used 1 time · ₹30 discount · ₹270 in orders");
+  await expect(page.locator(".admin-offer-result").first()).toContainText("Used 2 times · ₹45 discount · ₹405 in orders"); // with the order confirmed by text
   await expect(page.locator(".admin-offer").filter({ hasText: "FEST25" })).toContainText("Used 1 time · ₹37.50 discount · ₹112.50 in orders");
   await offerGuest.close();
   sql(`delete from public.orders where account_id = '${accountId}' and guest_phone_hash is not null`);
   sql(`delete from public.guest_contacts where account_id = '${accountId}' and phone = '+919123456780'`);
   await page.goto(`/admin/${accountId}/orders/`);
+
+  // ---- Unknown addresses answer 404 before the page starts; real ones still open -----------
+  for (const [path, status] of [[`/${SLUG}/`, 200], [`/${SLUG}/menu/`, 200], ["/no-such-venue-xyz/", 404], [`/${SLUG}/no-such-menu/`, 404],
+    [`/${SLUG}/menu/extra/`, 404], ["/order/not-a-link/", 404], ["/optout/not-a-link/", 404], ["/", 200], ["/demo/", 200]]) {
+    assert.equal((await page.request.get(path, { maxRedirects: 0 })).status(), status, `${path} answers ${status}`);
+  }
+  const missing = await page.request.get("/no-such-venue-xyz/");
+  assert.match(await missing.text(), /This page could not be found/);
 
   // ---- Tables: one code per table, printed cards, the live board, bills, moving and settling -
   await page.goto(`/admin/${accountId}/qr/`);
@@ -1110,6 +1169,39 @@ try {
   await expect(page.getByText("2 bills · 5 guests · ₹90 per guest")).toBeVisible();
   await expect(page.locator(".admin-table-orders")).toContainText(`#${tableOrder[1]}`);
   await expect(page.locator(".admin-table-orders")).toContainText("settled · moved from Table 2");
+  // Joining tables for a big group: one tile, settled as one, then they separate by themselves.
+  await page.goto(`/admin/${accountId}/tables/`);
+  await tile("Table 1").locator("summary", { hasText: "Join tables" }).click();
+  await tile("Table 1").getByRole("group", { name: "Join with Table 1" }).getByLabel("Table 2", { exact: true }).check();
+  await tile("Table 1").getByRole("button", { name: "Join tables" }).click();
+  await expect(tile("Table 1 + Table 2")).toContainText("Joined tables");
+  await expect(tile("Table 1 + Table 2")).toContainText("4 seats");
+  await expect(page.locator(".admin-table-tile").filter({ has: page.getByRole("heading", { name: "Table 2", exact: true }) })).toHaveCount(0);
+  const table2Id = sql(`select id from public.qr_links where account_id = '${accountId}' and label = 'Table 2'`);
+  const bigOrder = sql(`with o as (insert into public.orders (account_id, outlet_id, qr_link_id, number, table_label, total, client_hash, status) values ('${accountId}', '${outletId}', '${table2Id}', 90, 'Table 2', 180, 'admin-flow-joined', 'accepted') returning id) select id from o`);
+  await page.reload();
+  await expect(tile("Table 1 + Table 2")).toContainText("₹180 · 1 order");
+  await tile("Table 1 + Table 2").getByText("Orders and bill").click();
+  await expect(tile("Table 1 + Table 2").locator(".admin-table-orders")).toContainText("#90 · Table 2");
+  await fits("Table board with joined tables");
+  await tile("Table 1 + Table 2").screenshot({ path: "test-results/admin-table-joined.png" });
+  page.once("dialog", d => d.accept());
+  await tile("Table 1 + Table 2").getByRole("button", { name: "Bill settled · ₹180" }).click();
+  await expect(tile("Table 2")).toContainText("Bill settled ₹180");
+  await expect(tile("Table 1")).toContainText("Free");
+  assert.equal(sql(`select count(*) from public.qr_links where account_id = '${accountId}' and joined_to is not null`), "0");
+  // Joined by mistake: staff separate them.
+  await tile("Table 3").locator("summary", { hasText: "Join tables" }).click();
+  await tile("Table 3").getByRole("group", { name: "Join with Table 3" }).getByLabel("Table 4", { exact: true }).check();
+  await tile("Table 3").getByRole("button", { name: "Join tables" }).click();
+  // Still open from joining, or closed after a refresh: open it if needed.
+  const joinBox = tile("Table 3 + Table 4").locator("details.admin-table-join");
+  if (!(await joinBox.evaluate(d => d.open))) await joinBox.locator("summary").click();
+  page.once("dialog", d => { assert.match(d.message(), /Separate Table 3 \+ Table 4\?/); d.accept(); });
+  await tile("Table 3 + Table 4").getByRole("button", { name: "Separate tables" }).click();
+  await expect(tile("Table 4")).toContainText("Free");
+  await expect(tile("Table 3")).toBeVisible();
+  sql(`delete from public.orders where id = '${bigOrder}'`);
   sql(`delete from public.orders where id in ('${tableOrder[0]}', '${friendOrder[0]}', '${secondOrder[0]}')`);
   sql(`delete from public.table_parties p where account_id = '${accountId}' and not exists (select 1 from public.orders o where o.party_id = p.id)`);
   await page.goto(`/admin/${accountId}/orders/`);

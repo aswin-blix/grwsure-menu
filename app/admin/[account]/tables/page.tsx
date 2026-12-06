@@ -5,7 +5,7 @@ import { OrdersLive } from "../../../../components/admin/orders-live";
 import { SettleTotal } from "../../../../components/admin/settle-total";
 import { Pill } from "../../../../components/admin/shell";
 import { planAllows, requireAccount } from "../../../../lib/admin/auth";
-import { setPartyGuests, settleTable } from "../../../../lib/admin/table-actions";
+import { joinTables, separateTables, setPartyGuests, settleTable } from "../../../../lib/admin/table-actions";
 import { billName, byLabel, seatsLine } from "../../../../lib/admin-fields.mjs";
 import { formatPrice } from "../../../../lib/guest-menu.mjs";
 import { MAX_GUESTS, ORDER_STATUS, type OrderStatus } from "../../../../lib/order.mjs";
@@ -22,7 +22,7 @@ type OpenOrder = {
   // Every order of the bill, paid ones too, so its name stays the same while it is paid in parts.
   party: { guest_count: number | null; orders: { guest_name: string; created_at: string }[] } | null;
 };
-type Code = { id: string; outlet_id: string; label: string; is_table: boolean; seats: number | null };
+type Code = { id: string; outlet_id: string; label: string; is_table: boolean; seats: number | null; joined_to: string | null };
 /** One party's orders at a table: guests who pay together. */
 type Bill = { id: string; name: string; guests: number | null; orders: OpenOrder[]; total: number };
 
@@ -59,7 +59,7 @@ type Outlets = Awaited<ReturnType<typeof requireAccount>>["account"]["outlets"];
 async function Board({ db, accountId, outlets, currency }: { db: Db; accountId: string; outlets: Outlets; currency: (id: string) => string }) {
   const since = new Date(Date.now() - 18 * 3600_000).toISOString();
   const [codes, open, paid] = await Promise.all([
-    db.from("qr_links").select("id, outlet_id, label, is_table, seats").eq("account_id", accountId).eq("is_active", true),
+    db.from("qr_links").select("id, outlet_id, label, is_table, seats, joined_to").eq("account_id", accountId).eq("is_active", true),
     db.from("orders").select("id, number, qr_link_id, outlet_id, party_id, table_label, guest_name, status, total, discount_status, created_at, order_items(position, name, option_label, quantity), party:table_parties(guest_count, orders(guest_name, created_at))")
       .eq("account_id", accountId).is("settled_at", null).neq("status", "cancelled").gte("created_at", since).order("created_at"),
     // Bills settled in the last 30 minutes, so a free table shows what was just paid.
@@ -87,13 +87,26 @@ async function Board({ db, accountId, outlets, currency }: { db: Db; accountId: 
   }
   const shown = (codes.data as Code[]).filter(c => c.is_table || byTable.has(c.id));
   const busy = [...byTable.values()].filter(list => list.some(o => !o.qr_link_id || !shown.some(c => c.id === o.qr_link_id)));
-  const openCount = byTable.size;
+  // Joined tables: each group shows as one tile, its lead's, with every table's orders.
+  const leadOf = (c: Code) => c.joined_to && shown.some(l => l.id === c.joined_to && !l.joined_to) ? c.joined_to : null;
+  const members = new Map<string, Code[]>();
+  for (const c of shown) {
+    const lead = leadOf(c);
+    if (lead) members.set(lead, [...(members.get(lead) ?? []), c].sort((a, b) => byLabel(a.label, b.label)));
+  }
+  const groupOf = (c: Code) => [c, ...(members.get(c.id) ?? [])];
+  const groupOrders = (c: Code) => groupOf(c).flatMap(t => byTable.get(t.id) ?? []).sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const groupSettled = (c: Code) => groupOf(c).map(t => lastBill.get(t.id)).filter((b): b is Settled => !!b)
+    .reduce<Settled | undefined>((last, b) => !last || b.at > last.at ? b : last, undefined);
+  const groupName = (c: Code) => groupOf(c).map(t => t.label).join(" + ");
+  const openCount = shown.filter(c => !leadOf(c) && groupOrders(c).length > 0).length + busy.length;
 
   return <>
     <OrdersLive />
     <p className="admin-muted">{openCount === 0 ? "All tables are free." : `${openCount} ${openCount === 1 ? "table has" : "tables have"} an open bill.`} Updates every 10 seconds. When guests pay, tap Bill settled to free the table.</p>
     {outlets.map(outlet => {
-      const tiles = shown.filter(c => c.outlet_id === outlet.id).sort((a, b) => byLabel(a.label, b.label));
+      const venueTables = shown.filter(c => c.outlet_id === outlet.id && c.is_table).sort((a, b) => byLabel(a.label, b.label));
+      const tiles = shown.filter(c => c.outlet_id === outlet.id && !leadOf(c)).sort((a, b) => byLabel(a.label, b.label));
       const loose = busy.filter(list => list[0].outlet_id === outlet.id);
       if (tiles.length === 0 && loose.length === 0) return <section key={outlet.id} className="admin-card">
         <h3 style={{ marginTop: 0 }}>{outlet.name}</h3>
@@ -102,8 +115,10 @@ async function Board({ db, accountId, outlets, currency }: { db: Db; accountId: 
       return <section key={outlet.id} aria-labelledby={`venue-${outlet.id}`}>
         {outlets.length > 1 && <h3 id={`venue-${outlet.id}`}>{outlet.name}</h3>}
         <div className="admin-table-board">
-          {tiles.map(c => <TableTile key={c.id} accountId={accountId} code={c} orders={byTable.get(c.id) ?? []} guestCount={guestCount} settled={lastBill.get(c.id)} money={currency(outlet.id)} />)}
-          {loose.map(list => <TableTile key={list[0].id} accountId={accountId} code={null} orders={list} guestCount={guestCount} money={currency(outlet.id)} />)}
+          {tiles.map(c => <TableTile key={c.id} accountId={accountId} code={c} group={members.get(c.id) ?? []} orders={groupOrders(c)} guestCount={guestCount}
+            settled={groupSettled(c)} money={currency(outlet.id)}
+            joinable={venueTables.filter(t => t.id !== c.id && leadOf(t) !== c.id).map(t => ({ id: t.id, label: leadOf(t) ? `${t.label} (joined)` : groupName(t) }))} />)}
+          {loose.map(list => <TableTile key={list[0].id} accountId={accountId} code={null} group={[]} orders={list} guestCount={guestCount} money={currency(outlet.id)} joinable={[]} />)}
         </div>
       </section>;
     })}
@@ -122,10 +137,14 @@ function billsOf(orders: OpenOrder[], guestCount: Map<string, number | null>): B
   }));
 }
 
-function TableTile({ accountId, code, orders, guestCount, settled, money }: {
-  accountId: string; code: Code | null; orders: OpenOrder[]; guestCount: Map<string, number | null>; settled?: Settled; money: string;
+function TableTile({ accountId, code, group, orders, guestCount, settled, money, joinable }: {
+  accountId: string; code: Code | null; group: Code[]; orders: OpenOrder[]; guestCount: Map<string, number | null>; settled?: Settled; money: string;
+  joinable: { id: string; label: string }[];
 }) {
-  const label = code?.label || orders[0]?.table_label || "No table";
+  const tables = code ? [code, ...group] : [];
+  const label = tables.map(t => t.label).join(" + ") || orders[0]?.table_label || "No table";
+  const joined = group.length > 0;
+  const seatsKnown = tables.filter(t => t.seats !== null);
   const price = (amount: number) => formatPrice(Number(amount), money);
   const bills = billsOf(orders, guestCount);
   const total = bills.reduce((sum, b) => sum + b.total, 0);
@@ -138,16 +157,18 @@ function TableTile({ accountId, code, orders, guestCount, settled, money }: {
   const ago = (at: string) => Math.max(0, Math.round((Date.now() - new Date(at).getTime()) / 60000));
   const minutes = orders.length ? ago(orders[0].created_at) : 0;
   const known = bills.filter(b => b.guests !== null);
-  const seats = seatsLine(known.length ? known.reduce((n, b) => n + (b.guests ?? 0), 0) : null, code?.seats ?? null);
-  return <article className={`admin-table-tile is-${orders.length ? "open" : "free"}`} aria-label={label}>
+  const seats = seatsLine(known.length ? known.reduce((n, b) => n + (b.guests ?? 0), 0) : null,
+    seatsKnown.length ? seatsKnown.reduce((n, t) => n + (t.seats ?? 0), 0) : null);
+  return <article className={`admin-table-tile is-${orders.length ? "open" : "free"}${joined ? " is-joined" : ""}`} aria-label={label}>
     <header><h4>{label}</h4><Pill tone={state.tone}>{state.text}</Pill></header>
+    {joined && <p className="admin-table-seats">Joined tables · separate by themselves once paid</p>}
     {seats.text && <p className={seats.over ? "admin-table-warn" : "admin-table-seats"}>{seats.text}{seats.over ? ": more guests than seats" : ""}</p>}
     {orders.length === 0 ? <p className="admin-muted">{settled ? `Bill settled ${price(settled.total)} · ${ago(settled.at)} min ago` : "Ready for guests"}</p> : <>
       <p className="admin-table-bill"><strong>{price(total)}</strong> · {bills.length > 1 ? `${bills.length} bills · ` : ""}{orders.length} {orders.length === 1 ? "order" : "orders"} · {minutes} min</p>
       {pending > 0 && <p className="admin-table-warn">{pending === 1 ? "A discount" : `${pending} discounts`} to confirm</p>}
       <details>
         <summary>{bills.length > 1 ? "Bills and orders" : "Orders and bill"}</summary>
-        {bills.map(bill => <BillGroup key={bill.id} accountId={accountId} code={code} label={label} bill={bill} named={bills.length > 1} price={price} money={money} />)}
+        {bills.map(bill => <BillGroup key={bill.id} accountId={accountId} code={code} label={label} bill={bill} named={bills.length > 1} showTable={joined} price={price} money={money} />)}
         {/* Guests who pay together for the whole table: every bill at once. */}
         {code && bills.length > 1 && <ActionForm action={settleTable.bind(null, accountId, code.id)} className="admin-table-all"
           confirm={`Mark every bill at ${label} as paid (${price(total)})? The table then shows free for the next guests.`}>
@@ -156,14 +177,37 @@ function TableTile({ accountId, code, orders, guestCount, settled, money }: {
         </ActionForm>}
       </details>
     </>}
+    {code?.is_table && <JoinTables accountId={accountId} code={code} label={label} joined={joined} joinable={joinable} />}
   </article>;
 }
 
-/** One party's orders: tick the ones being paid, and the number of guests on the bill. */
-function BillGroup({ accountId, code, label, bill, named, price, money }: {
-  accountId: string; code: Code | null; label: string; bill: Bill; named: boolean; price: (n: number) => string; money: string;
+/** Push tables together for a big group, or separate them again. */
+function JoinTables({ accountId, code, label, joined, joinable }: {
+  accountId: string; code: Code; label: string; joined: boolean; joinable: { id: string; label: string }[];
 }) {
-  const lines = bill.orders.map(o => <span key={o.id}><strong>#{o.number}</strong>{o.guest_name ? ` ${o.guest_name}` : ""} · {ORDER_STATUS[o.status].staff} · {time(o.created_at)}<br /><small>{itemsSummary(o.order_items)}</small></span>);
+  if (joinable.length === 0 && !joined) return null;
+  return <details className="admin-table-join">
+    <summary>{joined ? "Join more or separate" : "Join tables"}</summary>
+    {joinable.length > 0 && <ActionForm action={joinTables.bind(null, accountId, code.id)}>
+      <fieldset>
+        <legend>Join with {label}</legend>
+        <div className="admin-table-join-list">
+          {joinable.map(t => <label key={t.id}><input type="checkbox" name="join" value={t.id} /> {t.label}</label>)}
+        </div>
+      </fieldset>
+      <Submit className="admin-button small secondary" pendingText="Joining…">Join tables</Submit>
+    </ActionForm>}
+    {joined && <ActionForm action={separateTables.bind(null, accountId, code.id)} confirm={`Separate ${label}? Each table then shows its own orders.`}>
+      <Submit className="admin-button small secondary" pendingText="Separating…">Separate tables</Submit>
+    </ActionForm>}
+  </details>;
+}
+
+/** One party's orders: tick the ones being paid, and the number of guests on the bill. */
+function BillGroup({ accountId, code, label, bill, named, showTable, price, money }: {
+  accountId: string; code: Code | null; label: string; bill: Bill; named: boolean; showTable: boolean; price: (n: number) => string; money: string;
+}) {
+  const lines = bill.orders.map(o => <span key={o.id}><strong>#{o.number}</strong>{o.guest_name ? ` ${o.guest_name}` : ""}{showTable ? ` · ${o.table_label}` : ""} · {ORDER_STATUS[o.status].staff} · {time(o.created_at)}<br /><small>{itemsSummary(o.order_items)}</small></span>);
   const perGuest = bill.guests ? ` · ${price(bill.total / bill.guests)} each` : "";
   return <section className={named ? "admin-table-party" : undefined} aria-label={named ? bill.name : undefined}>
     {named && <h5>{bill.name} <span>· {price(bill.total)}{bill.guests ? ` · ${bill.guests} ${bill.guests === 1 ? "guest" : "guests"}` : ""}</span></h5>}

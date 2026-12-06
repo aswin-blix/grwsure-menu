@@ -151,10 +151,12 @@ select set_config('request.jwt.claim.sub', '', true);
 select t.eq((select count(*) from public.plans where is_placeholder), 3, 'guest sees three placeholder plans');
 select t.eq((select count(*) from public.plans where (monthly_price, code) in ((499,'basic'),(999,'standard'),(1499,'premium'))), 3, 'placeholder plan prices');
 select t.eq((select count(*) from public.plans where is_featured), 1, 'one featured plan');
-select t.eq((select count(*) from public.menus), 0, 'guest cannot read unpublished menus');
-select t.eq((select count(*) from public.menu_versions), 0, 'guest sees no snapshots yet');
+select t.eq((select count(*) from public.guest_menus('restaurant-a')), 0, 'guest cannot see unpublished menus');
+select t.eq((select (public.guest_menu('restaurant-a', 'menu') is null)::int), 1, 'guest sees no snapshot yet');
 select t.eq((select count(*) from public.outlets), 3, 'guest can resolve outlet addresses');
 do $$ begin
+  begin perform public.guest_addresses(); perform t.fail('guest listed every address');
+  exception when insufficient_privilege then null; end;
   begin perform count(*) from public.dishes; perform t.fail('guest read draft dishes');
   exception when insufficient_privilege then null; end;
   begin perform count(*) from public.accounts; perform t.fail('guest read accounts');
@@ -174,16 +176,18 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub', 'a0000000-0000-0000-0000-000000000001', true);
 select public.publish_menu('a0000000-0000-0000-0000-0000000000c1');
 update public.dishes set price = 175 where id = 'a0000000-0000-0000-0000-0000000000e1';   -- draft edit
+update public.menus set title = 'Draft title', shown_from = '18:00', shown_until = '23:00' where id = 'a0000000-0000-0000-0000-0000000000c1';
 update public.dishes set deleted_at = now() where id = 'a0000000-0000-0000-0000-0000000000e4';
 insert into public.sold_out (dish_id, account_id) values ('a0000000-0000-0000-0000-0000000000e2', 'a0000000-0000-0000-0000-00000000000a');
 commit;
 
 begin;
 set local role anon;
-select t.eq((select count(*) from public.menu_versions), 1, 'guest sees the live snapshot');
-select t.eq((select count(*) from public.menus), 1, 'guest sees only the published menu');
-select t.eq((select jsonb_array_length(snapshot #> '{categories,0,dishes}') from public.menu_versions), 4, 'snapshot keeps all four dishes');
-select t.eq((select (snapshot #>> '{categories,0,dishes,0,price}')::numeric::bigint from public.menu_versions), 150, 'draft price edit is not live before republish');
+select t.eq((select (public.guest_menu('restaurant-a', 'menu') is not null)::int), 1, 'guest sees the live snapshot');
+select t.eq((select count(*) from public.guest_menus('restaurant-a')), 1, 'guest sees only the published menu');
+select t.eq((select count(*) from public.guest_menus('restaurant-a') where title = 'Menu A' and shown_from is null), 1, 'a draft title and hours stay hidden until Publish');
+select t.eq((select jsonb_array_length(snapshot #> '{categories,0,dishes}') from (select public.guest_menu('restaurant-a', 'menu') -> 'snapshot' as snapshot) g), 4, 'snapshot keeps all four dishes');
+select t.eq((select (snapshot #>> '{categories,0,dishes,0,price}')::numeric::bigint from (select public.guest_menu('restaurant-a', 'menu') -> 'snapshot' as snapshot) g), 150, 'draft price edit is not live before republish');
 select t.eq((select count(*) from public.sold_out), 1, 'guest sees sold-out state immediately');
 commit;
 
@@ -196,10 +200,9 @@ commit;
 
 begin;
 set local role anon;
-select t.eq((select count(*) from public.menu_versions), 1, 'guest still sees exactly one live snapshot');
-select t.eq((select version from public.menu_versions), 2, 'the live snapshot is the new version');
-select t.eq((select jsonb_array_length(snapshot #> '{categories,0,dishes}') from public.menu_versions), 3, 'removed dish left the new snapshot');
-select t.eq((select (snapshot #>> '{categories,0,dishes,0,price}')::numeric::bigint from public.menu_versions), 175, 'new price is live after republish');
+select t.eq((select jsonb_array_length(snapshot #> '{categories,0,dishes}') from (select public.guest_menu('restaurant-a', 'menu') -> 'snapshot' as snapshot) g), 3, 'removed dish left the new snapshot');
+select t.eq((select (snapshot #>> '{categories,0,dishes,0,price}')::numeric::bigint from (select public.guest_menu('restaurant-a', 'menu') -> 'snapshot' as snapshot) g), 175, 'new price is live after republish');
+select t.eq((select count(*) from public.guest_menus('restaurant-a') where title = 'Draft title' and shown_from = '18:00' and shown_until = '23:00'), 1, 'title and hours go live with Publish');
 commit;
 
 begin;
@@ -210,7 +213,7 @@ update public.menus set published_version_id = (select id from public.menu_versi
 commit;
 begin;
 set local role anon;
-select t.eq((select version from public.menu_versions), 1, 'rollback makes the earlier version live');
+select t.eq((select (snapshot #>> '{categories,0,dishes,0,price}')::numeric::bigint from (select public.guest_menu('restaurant-a', 'menu') -> 'snapshot' as snapshot) g), 150, 'rollback makes the earlier version live');
 commit;
 
 -- A menu cannot go live with another menu's snapshot.

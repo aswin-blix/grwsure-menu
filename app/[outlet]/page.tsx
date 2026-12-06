@@ -56,7 +56,7 @@ async function OutletMenus({ params, searchParams }: { params: Params; searchPar
   const { date, time } = localNow(outlet.timezone);
   // Menus appear only between their start and end dates and within their daily hours;
   // their own links keep working.
-  const menus = (await getMenuList(outlet.slug, outlet.id))
+  const menus = (await getMenuList(outlet.slug))
     .filter(menu => (!menu.starts_on || menu.starts_on <= date) && (!menu.ends_on || menu.ends_on >= date))
     .filter(menu => withinHours(menu.shown_from, menu.shown_until, time));
   const logo = photoUrl(outlet.logo_path, photoBase());

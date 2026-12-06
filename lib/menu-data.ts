@@ -51,31 +51,26 @@ export type MenuSummary = {
   starts_on: string | null; ends_on: string | null; shown_from: string | null; shown_until: string | null;
 };
 
-export async function getMenuList(outletSlug: string, outletId: string): Promise<MenuSummary[]> {
+export async function getMenuList(outletSlug: string): Promise<MenuSummary[]> {
   "use cache";
   cacheLife("hours");
   cacheTag(tags.outlet(outletSlug));
-  const { data, error } = await publicClient().from("menus")
-    .select("slug, kind, theme, title, subtitle, starts_on, ends_on, shown_from, shown_until")
-    .eq("outlet_id", outletId).is("deleted_at", null).not("published_version_id", "is", null)
-    .order("kind", { ascending: false }).order("starts_on", { ascending: true, nullsFirst: true }).order("title");
+  // As published: draft titles, dates and hours stay in the admin until Publish.
+  const { data, error } = await publicClient().rpc("guest_menus", { p_outlet_slug: outletSlug });
   if (error) fail("menus", error);
-  return data;
+  return data.map(m => ({ ...m, subtitle: m.subtitle ?? "", starts_on: m.starts_on ?? null, ends_on: m.ends_on ?? null,
+    shown_from: m.shown_from ?? null, shown_until: m.shown_until ?? null }));
 }
 
-async function getPublishedMenu(outletSlug: string, outletId: string, menuSlug: string) {
+async function getPublishedMenu(outletSlug: string, menuSlug: string) {
   "use cache";
   cacheLife("hours");
   cacheTag(tags.menu(outletSlug, menuSlug), tags.outlet(outletSlug));
   if (!isSlug(menuSlug)) return null;
-  const db = publicClient();
-  const menu = await db.from("menus").select("id, published_version_id")
-    .eq("outlet_id", outletId).eq("slug", menuSlug).is("deleted_at", null).maybeSingle();
-  if (menu.error) fail("menu", menu.error);
-  if (!menu.data?.published_version_id) return null;
-  const version = await db.from("menu_versions").select("snapshot").eq("id", menu.data.published_version_id).maybeSingle();
-  if (version.error) fail("menu version", version.error);
-  return version.data ? { menuId: menu.data.id, snapshot: version.data.snapshot } : null;
+  const { data, error } = await publicClient().rpc("guest_menu", { p_outlet_slug: outletSlug, p_menu_slug: menuSlug });
+  if (error) fail("menu", error);
+  const found = data as { id: string; snapshot: unknown } | null;
+  return found ? { menuId: found.id, snapshot: found.snapshot } : null;
 }
 
 async function getSoldOut(accountId: string): Promise<string[]> {
@@ -100,7 +95,7 @@ async function getRatings(outletSlug: string, menuId: string) {
 export async function loadGuestMenu(outletSlug: string, menuSlug: string): Promise<GuestMenu | null> {
   const outlet = await getOutlet(outletSlug);
   if (!outlet || !outlet.features.online) return null;
-  const published = await getPublishedMenu(outlet.slug, outlet.id, menuSlug);
+  const published = await getPublishedMenu(outlet.slug, menuSlug);
   if (!published) return null;
   const [soldOutIds, ratings] = await Promise.all([
     getSoldOut(outlet.account_id),

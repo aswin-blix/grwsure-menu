@@ -55,3 +55,27 @@ export async function setPartyGuests(accountId: string, partyId: string, _state:
     return guests === null ? "Guest count cleared." : `${guests} ${guests === 1 ? "guest" : "guests"} on this bill.`;
   });
 }
+
+/** Join tables for a big group: the ticked tables go with this one, shown and settled as one. */
+export async function joinTables(accountId: string, leadId: string, _state: ActionState, form: FormData): Promise<ActionState> {
+  return attempt(async () => {
+    const session = await authoriseAccount(accountId);
+    const tables = form.getAll("join").map(String).filter(id => id && id !== leadId);
+    if (tables.length === 0) throw new AdminError("Tick the tables to join.");
+    const { data, error } = await session.db.rpc("join_tables", { p_account: session.account.id, p_lead: leadId, p_tables: tables });
+    if (error) throw new AdminError(/^(Tick|Tables can|Join to|This table|That table)/.test(error.message) ? `${error.message}.` : dbMessage(error));
+    refresh();
+    return `Joined: ${data} tables, shown and settled as one. They separate by themselves once the bill is settled.`;
+  });
+}
+
+/** Undo a join before the group pays (they separate by themselves when it does). */
+export async function separateTables(accountId: string, tableId: string, _state: ActionState, _form: FormData): Promise<ActionState> {
+  return attempt(async () => {
+    const session = await authoriseAccount(accountId);
+    const { error } = await session.db.rpc("separate_tables", { p_account: session.account.id, p_table: tableId });
+    if (error) throw new AdminError(dbMessage(error));
+    refresh();
+    return "Tables separated.";
+  });
+}

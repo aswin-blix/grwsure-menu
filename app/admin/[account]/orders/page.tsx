@@ -21,6 +21,7 @@ type Order = {
   cancelled_by: "guest" | "restaurant" | null; guest_changed_at: string | null; status: OrderStatus;
   subtotal: number; discount_label: string; discount_amount: number; discount_note: string; guest_phone: string | null;
   discount_status: "none" | "pending" | "applied" | "removed"; total: number; created_at: string; order_items: Item[];
+  phone_verified_at: string | null;
   party: { guest_count: number | null } | null;
 };
 
@@ -41,7 +42,7 @@ export default async function OrdersPage({ params }: { params: Params }) {
   // The last 18 hours cover a day's service, including one that runs past midnight.
   const since = new Date(Date.now() - 18 * 3600_000).toISOString();
   const [ordersResult, codesResult] = await Promise.all([
-    db.from("orders").select("id, outlet_id, qr_link_id, table_moved_from, number, reference, table_label, guest_name, note, status, cancelled_by, guest_changed_at, total, subtotal, discount_label, discount_amount, discount_status, discount_note, guest_phone, created_at, order_items(position, name, option_label, quantity, unit_price), party:table_parties(guest_count)")
+    db.from("orders").select("id, outlet_id, qr_link_id, table_moved_from, number, reference, table_label, guest_name, note, status, cancelled_by, guest_changed_at, total, subtotal, discount_label, discount_amount, discount_status, discount_note, guest_phone, phone_verified_at, created_at, order_items(position, name, option_label, quantity, unit_price), party:table_parties(guest_count)")
       .eq("account_id", account.id).gte("created_at", since).order("created_at", { ascending: true }).limit(300),
     db.from("qr_links").select("id, outlet_id, label, is_table").eq("account_id", account.id).eq("is_active", true),
   ]);
@@ -151,7 +152,7 @@ function DiscountBox({ order, accountId, price }: { order: Order; accountId: str
   return <div className={`admin-order-discount is-${state}`}>
     <span><strong>{order.discount_label} −{price(order.discount_amount)}</strong>
       {state === "pending" && <> · check the number{phone && <>: <a href={`tel:${order.guest_phone}`}>{phone}</a></>}</>}
-      {state === "applied" && " · confirmed"}
+      {state === "applied" && (order.phone_verified_at ? " · number confirmed by text" : " · confirmed")}
       {state === "removed" && " · removed, full price"}
       {" "}(subtotal {price(order.subtotal)})</span>
     {order.status !== "cancelled" && <div className="admin-actions">
