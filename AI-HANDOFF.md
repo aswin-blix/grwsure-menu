@@ -8,9 +8,10 @@ GRWSURE Smart QR Menu is a client-facing presentation with four functional, stat
 
 - Repository: https://github.com/aswin-blix/grwsure-menu
 - Branch: main
-- Live presentation: https://aswin-blix.github.io/grwsure-menu/
-- Standard demo: https://aswin-blix.github.io/grwsure-menu/demo/
-- Event demos: /grwsure-menu/menus/christmas/, /grwsure-menu/menus/indian-special/, /grwsure-menu/menus/diwali/
+- Live site: https://grwsure-menu.vercel.app/ (Vercel, from main)
+- Standard demo: https://grwsure-menu.vercel.app/demo/
+- Event demos: /menus/christmas/, /menus/indian-special/, /menus/diwali/
+- The old GitHub Pages site (https://aswin-blix.github.io/grwsure-menu/) keeps serving its last deployment for codes printed before 6 December 2026.
 - Homepage QR sections: #demo and #event-menus.
 - Owner's working checkout: D:\AswinBlix\Projects\others\grwsure-menu
 - Last functional change before this documentation: 5bd05f9, exactly three dishes per category. That revision was deployed and its live browser checks passed. Recheck Git history and deployment status rather than assuming this remains HEAD.
@@ -129,7 +130,7 @@ The owner asked for a full redesign of the homepage, guest menus and admin: more
   - Checked at 360, 768 and 1280px on every admin page (no sideways scrolling, tap targets 40px or more apart from text links inside sentences), and the auto-refresh never brings back the loading line. npm run test:admin now taps Preparing and Done on the phone board and checks the side bar, bottom tabs, three columns and Publish column at 768, 1280 and 1920px.
   - Measured 6 December 2026 (throttled phone profile, local `next start`, before = commit bd3ea46): admin sign-in 305 KB and largest paint 0.67 s before, 212 KB and 0.57 s after; /admin/forgot/ 302 KB to 208 KB. The guest menu is unchanged at 213 KB.
 - Each phase: phone first, tap targets of 40px or more. Going live still needs the owner's approval.
-- The homepage's festival QR images still carry the old github.io addresses (lib/event-menus.mjs); the hero code uses the live site.
+- Since 6 December 2026 the homepage's festival QR images and public/images/demo-qr.* encode https://grwsure-menu.vercel.app addresses (lib/event-menus.mjs, lib/demo-menu.mjs, regenerated with npm run generate:qr); the github.io addresses keep working for codes printed earlier.
 - Tests: tests/browser/site.spec.ts was rewritten for the new homepage (run it against `next start -p 3100` when a `next dev` is already running in this folder, since Next refuses a second dev server); tests/server-pages.mjs has a new homepage block. site.spec.ts also checks the demo and festival menus at 320, 390 and 1280px for overflow, tap sizes and the sticky category bar.
 
 ## Decisions to preserve

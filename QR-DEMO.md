@@ -1,7 +1,9 @@
 # Scannable restaurant menu demo
 
 The presentation's "Scan it. Experience it." section contains a real QR code pointing to:
-https://aswin-blix.github.io/grwsure-menu/demo/
+https://grwsure-menu.vercel.app/demo/
+
+Until 6 December 2026 it pointed to https://aswin-blix.github.io/grwsure-menu/demo/, which keeps serving its last deployment for codes already printed.
 
 It also provides a normal link for people already using a phone and a downloadable PNG for testing or printing. The new code is distinct from illustrative QR codes embedded in the original PDF artwork.
 
@@ -14,7 +16,7 @@ It also provides a normal link for people already using a phone and a downloadab
 - Category filtering, vegetarian-only filtering, and a resettable empty state. Search has been removed.
 - No review form, personal-data collection, ordering, payment or WhatsApp submission on this demo page.
 
-The user requested a menu-only demo, so GitHub Pages remains sufficient. No backend or Vercel migration is needed.
+The site now runs on Vercel (see DEPLOY.md); this demo page stays menu-only.
 
 ## Maintenance
 

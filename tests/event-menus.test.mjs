@@ -47,7 +47,7 @@ for(const menu of eventMenus){
   const png=PNG.sync.read(readFileSync("public/images/"+menu.slug+"-qr.png"));
   const decoded=jsQR(new Uint8ClampedArray(png.data),png.width,png.height);
   assert.ok(decoded,"QR must be decodable");
-  const expected="https://aswin-blix.github.io/grwsure-menu/menus/"+menu.slug+"/";
+  const expected="https://grwsure-menu.vercel.app/menus/"+menu.slug+"/";
   assert.equal(eventMenuUrl(menu.slug),expected);
   assert.equal(decoded.data,expected);
   const svg=readFileSync("public/images/"+menu.slug+"-qr.svg","utf8");

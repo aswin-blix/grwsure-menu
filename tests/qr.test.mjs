@@ -9,7 +9,7 @@ test("generated QR decodes to the published demo menu",()=>{
  const decoded=jsQR(new Uint8ClampedArray(png.data),png.width,png.height);
  assert.ok(decoded,"QR must be decodable");
  assert.equal(decoded.data,DEMO_MENU_URL);
- assert.equal(new URL(decoded.data).pathname,"/grwsure-menu/demo/");
+ assert.equal(decoded.data,"https://grwsure-menu.vercel.app/demo/");
 });
 test("offer reflects the actual sample dishes",()=>{
  const {offer}=JSON.parse(readFileSync("content/menus/standard.json","utf8"));
